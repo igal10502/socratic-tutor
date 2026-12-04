@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { button, input, LoadError, Page, primaryButton, TopBar, UsageNote } from '../components/Layout.tsx'
 import { useApp } from '../lib/appContext.ts'
 import { errorText, useLoad } from '../lib/load.ts'
-import { examCountdown, relativeTime } from '../lib/format.ts'
+import { examCountdown, plural, relativeTime } from '../lib/format.ts'
 import { MODES, newId, type Course, type Mode } from '../lib/model.ts'
 import { setLocalPdf } from '../lib/localPdf.ts'
 import { navigate, routeHash } from '../lib/router.ts'
@@ -98,7 +98,7 @@ function CourseCard({ summary }: { summary: CourseSummary }) {
         </span>
       </div>
       <p className="text-sm text-slate-600 dark:text-slate-400">
-        {summary.docCount} {summary.docCount === 1 ? 'PDF' : 'PDFs'} · {summary.pageCount} pages
+        {plural(summary.docCount, 'document')} · {plural(summary.pageCount, 'page')}
       </p>
       <div className="mt-auto flex items-center justify-between text-sm text-slate-500">
         <span>Last studied {relativeTime(course.lastOpenedAt)}</span>
@@ -174,7 +174,7 @@ export default function LibraryPage() {
         {courses.error && <LoadError message={courses.error} onRetry={courses.reload} />}
         {courses.loading && !courses.data && <p className="text-slate-500">Loading your courses…</p>}
         {canSave && courses.data && courses.data.length === 0 && (
-          <p className="text-slate-500">No courses yet. Create one, then drop your lecture PDFs into it.</p>
+          <p className="text-slate-500">No courses yet. Create one, then drop your lecture files into it.</p>
         )}
         {courses.data && courses.data.length > 0 && (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="course-grid">

@@ -1,35 +1,37 @@
-// F-01 + F-02: add PDFs to a course. Per file: check it, ingest it (worker), upload
-// the bytes as an asset, then write the document row. A failure on one file never
-// stops the others. If the row can't be written, the uploaded asset is removed again.
+// F-01 + F-02: add files to a course. Per file: detect its type; convert anything
+// that isn't a PDF (PowerPoint, Word, images, text) to a PDF in the browser; ingest
+// it (worker); upload the PDF as an asset; then write the document row. A failure on
+// one file never stops the others. If the row can't be written, the uploaded asset
+// is removed again.
 import { describeError, isPlatformError } from '../platform/errors.ts'
 import type { Platform } from '../platform/types.ts'
+import type { ConvertProgress, ConvertResult } from '../convert/index.ts'
+import { detectFile, type FileKind } from '../convert/detect.ts'
 import type { IngestResult } from '../ingest/extract.ts'
 import type { IngestOptions } from '../ingest/index.ts'
 import { newId, type Repo, type StudyDoc } from './model.ts'
 
 export const MAX_PDF_BYTES = 20 * 1024 * 1024
+/** Office and text files may be larger than the PDF made from them (which must fit 20 MB). */
+export const MAX_OTHER_BYTES = 60 * 1024 * 1024
 
 export type IngestFn = (bytes: ArrayBuffer, filename: string, mode: 'full', opts: IngestOptions) => Promise<IngestResult>
+export type ConvertFn = (file: File, kind: Exclude<FileKind, 'pdf'>, onProgress?: (p: ConvertProgress) => void) => Promise<ConvertResult>
 
 export type FileStatus =
   | { state: 'waiting' }
+  | { state: 'converting'; kind: Exclude<FileKind, 'pdf'>; done: number; total: number }
   | { state: 'reading'; done: number; total: number }
   | { state: 'uploading' }
   | { state: 'saving' }
   | { state: 'done'; doc: StudyDoc }
   | { state: 'rejected'; reason: string }
 
-export function looksLikePdf(file: File, head: Uint8Array): boolean {
-  const named = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-  const magic = new TextDecoder('latin1').decode(head.subarray(0, 1024)).includes('%PDF-')
-  return named && magic
-}
-
 function reason(e: unknown): string {
   if (isPlatformError(e)) {
     switch (e.code) {
       case 'too_large':
-        return 'It is over 20 MB, the limit per PDF here.'
+        return 'It is over 20 MB, the limit per file here.'
       case 'quota_or_state':
         return 'Storage for this artifact is full. Delete a document to make room.'
       case 'unsupported_type':
@@ -41,17 +43,20 @@ function reason(e: unknown): string {
       case 'too_many_pages':
       case 'invalid_pdf':
       case 'failed':
+      case 'convert_failed':
         return e.message
     }
     return describeError(e)
   }
-  if (e instanceof Error) return e.message
+  if (e instanceof Error && e.message) {
+    return (e as { code?: string }).code === 'convert_failed' ? e.message : `Couldn’t read this file: ${e.message}`
+  }
   const msg = (e as { message?: unknown } | null)?.message
-  return typeof msg === 'string' && msg ? msg : 'Something went wrong while adding this PDF.'
+  return typeof msg === 'string' && msg ? msg : 'Something went wrong while adding this file.'
 }
 
-export async function addPdfs(
-  deps: { platform: Platform; repo: Repo; ingest: IngestFn },
+export async function addFiles(
+  deps: { platform: Platform; repo: Repo; ingest: IngestFn; convert: ConvertFn },
   courseId: string,
   files: File[],
   onStatus: (index: number, status: FileStatus) => void,
@@ -60,27 +65,46 @@ export async function addPdfs(
   for (let i = 0; i < files.length; i++) {
     const file = files[i]
     const reject = (why: string) => onStatus(i, { state: 'rejected', reason: why })
-    if (file.size > MAX_PDF_BYTES) {
-      reject(`It is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit here is 20 MB per PDF (the artifact storage cap).`)
-      continue
-    }
     if (file.size === 0) {
       reject('The file is empty.')
       continue
     }
     let assetId: string | null = null
     try {
-      const bytes = await file.arrayBuffer()
-      if (!looksLikePdf(file, new Uint8Array(bytes, 0, Math.min(1024, bytes.byteLength)))) {
-        reject('This is not a PDF.')
+      const detected = detectFile(file.name, new Uint8Array(await file.slice(0, 4096).arrayBuffer()))
+      if (!detected.ok) {
+        reject(detected.reason)
         continue
       }
+      const kind = detected.kind
+      const limit = kind === 'pdf' ? MAX_PDF_BYTES : MAX_OTHER_BYTES
+      if (file.size > limit) {
+        reject(
+          kind === 'pdf'
+            ? `It is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit here is 20 MB per PDF (the artifact storage cap).`
+            : `It is ${(file.size / 1024 / 1024).toFixed(1)} MB; files to convert are limited to ${MAX_OTHER_BYTES / 1024 / 1024} MB.`,
+        )
+        continue
+      }
+
+      let pdf: ArrayBuffer
+      let visualOverride: number[] | null = null
+      if (kind === 'pdf') {
+        pdf = await file.arrayBuffer()
+      } else {
+        onStatus(i, { state: 'converting', kind, done: 0, total: 0 })
+        const converted = await deps.convert(file, kind, (p) => onStatus(i, { state: 'converting', kind, ...p }))
+        pdf = converted.pdf.slice().buffer
+        // The converted PDF is all page images, so judge visuals from the rendered content.
+        visualOverride = converted.visualPages
+      }
+
       onStatus(i, { state: 'reading', done: 0, total: 0 })
-      const info = await deps.ingest(bytes, file.name, 'full', {
+      const info = await deps.ingest(pdf, file.name, 'full', {
         onProgress: (done, total) => onStatus(i, { state: 'reading', done, total }),
       })
       onStatus(i, { state: 'uploading' })
-      const blob = file.type === 'application/pdf' ? file : new Blob([bytes], { type: 'application/pdf' })
+      const blob = kind === 'pdf' && file.type === 'application/pdf' ? file : new Blob([pdf], { type: 'application/pdf' })
       const stored = await deps.platform.files.upload(blob)
       assetId = stored.id
       onStatus(i, { state: 'saving' })
@@ -90,14 +114,15 @@ export async function addPdfs(
         courseId,
         filename: file.name,
         assetId: stored.id,
-        sizeBytes: file.size,
+        sizeBytes: blob.size,
         pageCount: info.pageCount,
-        kind: info.kind,
+        kind: kind === 'pptx' ? 'slides' : info.kind,
         outline: info.outline,
-        visualPages: info.visualPages,
+        visualPages: visualOverride ?? info.visualPages,
         lastPage: 1,
         createdAt: now,
         lastOpenedAt: null,
+        ...(kind === 'pdf' ? {} : { source: kind }),
       }
       await deps.repo.saveDoc(doc)
       assetId = null

@@ -44,7 +44,12 @@ export interface StudyDoc {
   lastOpenedAt: number | null
   /** PROMPT_VERSION.skillMap of the last skill map built from this document, if any. */
   skillMapVersion?: string
+  /** Set when the stored PDF was converted from another file type in the browser. */
+  source?: SourceKind
 }
+
+export type SourceKind = 'pptx' | 'docx' | 'image' | 'text' | 'markdown'
+const SOURCES: SourceKind[] = ['pptx', 'docx', 'image', 'text', 'markdown']
 
 /** A pointer to one page of one document. */
 export interface PageRef {
@@ -158,6 +163,7 @@ export function readDoc(id: string, d: StoreDoc): StudyDoc {
     createdAt: num(d.createdAt),
     lastOpenedAt: numOrNull(d.lastOpenedAt),
     ...(typeof d.skillMapVersion === 'string' ? { skillMapVersion: d.skillMapVersion } : {}),
+    ...(SOURCES.includes(d.source as SourceKind) ? { source: d.source as SourceKind } : {}),
   }
 }
 

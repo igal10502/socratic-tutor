@@ -43,3 +43,6 @@ export function localDate(d: Date = new Date()): string {
 }
 
 export const clamp = (n: number, min: number, max: number) => Math.min(Math.max(n, min), max)
+
+/** "1 page", "3 pages". */
+export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`

@@ -31,7 +31,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create course' }))
     await waitFor(() => expect(location.hash).toMatch(/^#course-[0-9a-f-]{36}$/))
     expect(await screen.findByRole('heading', { name: 'Networks' })).toBeInTheDocument()
-    expect(await screen.findByText('No PDFs yet.')).toBeInTheDocument()
+    expect(await screen.findByText('No documents yet.')).toBeInTheDocument()
     expect((await repo(platform.store).listCourses())[0].name).toBe('Networks')
   })
 
@@ -55,7 +55,7 @@ describe('App', () => {
       lastOpenedAt: null,
     })
     render(<App platform={platform} />)
-    expect(await screen.findByText('1 PDF · 12 pages')).toBeInTheDocument()
+    expect(await screen.findByText('1 document · 12 pages')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('link', { name: /OS/ }))
     const open = await screen.findByRole('link', { name: 'Open' })
     expect(open.getAttribute('href')).toMatch(/^#doc-[0-9a-f-]{36}-p4$/) // F-13: reopens at the last page

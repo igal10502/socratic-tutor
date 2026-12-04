@@ -19,7 +19,25 @@ export default defineConfig({
   // Pre-bundle pdf.js up front so the dev server doesn't reload the page the first
   // time a reader or the ingest worker imports it.
   optimizeDeps: {
-    include: ['pdfjs-dist', 'pdfjs-dist/build/pdf.worker.min.mjs', 'react-pdf', 'mermaid', 'katex', 'marked', 'dompurify', 'highlight.js/lib/core'],
+    include: [
+      'pdfjs-dist',
+      'pdfjs-dist/build/pdf.worker.min.mjs',
+      'react-pdf',
+      'mermaid',
+      'katex',
+      'marked',
+      'dompurify',
+      'highlight.js/lib/core',
+      'pptx-preview',
+      'docx-preview',
+      'modern-screenshot',
+      'pdf-lib',
+      '@pdf-lib/fontkit',
+      'jszip',
+      // dev/officeFixtures.ts only (devDependencies, never in the build)
+      'docx',
+      'pptxgenjs',
+    ],
   },
   build: {
     outDir,

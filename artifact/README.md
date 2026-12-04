@@ -27,8 +27,17 @@ What works so far (phase A1):
 
 - **Library** (`#library`): create courses and see their PDF and page counts. "Open a
   PDF without saving" works even when saving or uploading isn't available.
-- **Course** (`#course-<id>`): drop PDFs (up to 20 MB and 300 pages each). Each is
-  read in a Web Worker (outline, visual-heavy pages, kind), uploaded, then listed.
+- **Course** (`#course-<id>`): drop PDFs, PowerPoint (.pptx), Word (.docx), images
+  or text/Markdown files, up to 300 pages each.
+  - Anything that isn't a PDF is turned into one in the browser
+    (`src/convert/`): page images plus a searchable text layer.
+  - The stored PDF must fit 20 MB.
+  - Old .ppt/.doc files are refused with how to fix them.
+  - Each file is read in a Web Worker (outline, visual-heavy pages, kind),
+    uploaded, then listed.
+  - To try conversions with generated files under `npm run dev`, run this in the
+    browser console: `const f = await import('/dev/officeFixtures.ts')`, then
+    `await f.samplePptx()`, `f.sampleDocx()` or `f.sampleMarkdown()`.
   You can also change the mode or exam date, and delete documents or the course
   (each delete asks first, in the page).
 - **Reader** (`#doc-<id>-p<n>`): pdf.js with selectable text, an outline (bookmarks,

@@ -7,15 +7,21 @@ import { UploadDropzone } from '../components/UploadDropzone.tsx'
 import { ingestPdf } from '../ingest/index.ts'
 import { useApp } from '../lib/appContext.ts'
 import { errorText, useLoad } from '../lib/load.ts'
-import { examCountdown, formatBytes } from '../lib/format.ts'
+import { examCountdown, formatBytes, plural } from '../lib/format.ts'
 import { MODES, type Course, type Mode, type StudyDoc } from '../lib/model.ts'
 import { navigate, routeHash } from '../lib/router.ts'
-import { addPdfs, deleteCourse, deleteDocument, type FileStatus } from '../lib/upload.ts'
+import { addFiles, deleteCourse, deleteDocument, type ConvertFn, type FileStatus } from '../lib/upload.ts'
+import { kindLabel } from '../convert/detect.ts'
+
+// Conversion code (Office renderers, PDF builder, fonts) loads only when needed.
+const convert: ConvertFn = (file, kind, onProgress) => import('../convert/index.ts').then((m) => m.convertToPdf(file, kind, onProgress))
 
 function statusText(s: FileStatus): string {
   switch (s.state) {
     case 'waiting':
       return 'Waiting'
+    case 'converting':
+      return s.total ? `Converting from ${kindLabel(s.kind)}: ${s.done} of ${s.total}` : `Converting from ${kindLabel(s.kind)}…`
     case 'reading':
       return s.total ? `Reading page ${s.done} of ${s.total}` : 'Opening'
     case 'uploading':
@@ -23,7 +29,7 @@ function statusText(s: FileStatus): string {
     case 'saving':
       return 'Saving'
     case 'done':
-      return `Added · ${s.doc.pageCount} pages`
+      return `Added · ${plural(s.doc.pageCount, 'page')}`
     case 'rejected':
       return `Not added: ${s.reason}`
   }
@@ -59,7 +65,7 @@ export default function CoursePage({ courseId }: { courseId: string }) {
     setError(null)
     setUploads(files.map((f) => ({ name: f.name, status: { state: 'waiting' } })))
     try {
-      const added = await addPdfs({ ...deps, ingest: ingestPdf }, courseId, files, (i, status) =>
+      const added = await addFiles({ ...deps, ingest: ingestPdf, convert }, courseId, files, (i, status) =>
         setUploads((u) => u.map((x, j) => (j === i ? { ...x, status } : x))),
       )
       setDocs((d) => [...d, ...added])
@@ -99,7 +105,7 @@ export default function CoursePage({ courseId }: { courseId: string }) {
     if (!course) return
     const ok = await confirm({
       title: `Delete the course “${course.name}”?`,
-      body: `This deletes the course and its ${docs.length} PDF${docs.length === 1 ? '' : 's'}. This can’t be undone.`,
+      body: `This deletes the course and its ${plural(docs.length, 'document')}. This can’t be undone.`,
       confirmLabel: 'Delete course',
       danger: true,
     })
@@ -200,7 +206,7 @@ export default function CoursePage({ courseId }: { courseId: string }) {
         <section className="mt-8">
           <h2 className="mb-3 font-semibold">Documents</h2>
           {course && docs.length === 0 ? (
-            <p className="text-slate-500">No PDFs yet.</p>
+            <p className="text-slate-500">No documents yet.</p>
           ) : (
             <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
               {docs.map((doc) => {
@@ -211,7 +217,8 @@ export default function CoursePage({ courseId }: { courseId: string }) {
                       {doc.filename}
                     </a>
                     <span className="text-sm text-slate-500">
-                      {doc.kind} · {doc.pageCount} pages · {formatBytes(doc.sizeBytes)}
+                      {doc.kind}
+                      {doc.source && ` (from ${kindLabel(doc.source)})`} · {plural(doc.pageCount, 'page')} · {formatBytes(doc.sizeBytes)}
                       {doc.lastPage > 1 && ` · at p. ${doc.lastPage}`}
                     </span>
                     <span className="flex gap-2">

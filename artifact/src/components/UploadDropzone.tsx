@@ -1,6 +1,8 @@
 // Copied from frontend/src/components/UploadDropzone.tsx; the limit is 20 MB here
-// (assets cap, SPEC.md 4.3) and a `disabledReason` replaces the zone (A-02).
+// (assets cap, SPEC.md 4.3), PowerPoint, Word, images and text are accepted too
+// (converted to PDF in the browser), and a `disabledReason` replaces the zone (A-02).
 import { useRef, useState, type DragEvent } from 'react'
+import { ACCEPT } from '../convert/detect.ts'
 
 interface Props {
   onFiles: (files: File[]) => void
@@ -8,7 +10,7 @@ interface Props {
   disabledReason?: string
 }
 
-/** F-01: drag-and-drop (or click to choose) one or more PDFs. Non-PDFs are passed on and rejected with a reason. */
+/** F-01: drag-and-drop (or click to choose) one or more files. Unsupported ones are passed on and rejected with a reason. */
 export function UploadDropzone({ onFiles, busy, disabledReason }: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
@@ -36,7 +38,7 @@ export function UploadDropzone({ onFiles, busy, disabledReason }: Props) {
     <div
       role="button"
       tabIndex={0}
-      aria-label="Upload PDFs"
+      aria-label="Add files"
       aria-disabled={busy || undefined}
       data-testid="dropzone"
       onClick={() => !busy && inputRef.current?.click()}
@@ -58,14 +60,17 @@ export function UploadDropzone({ onFiles, busy, disabledReason }: Props) {
           : 'border-slate-300 hover:border-slate-400 dark:border-slate-700 dark:hover:border-slate-600'
       } ${busy ? 'cursor-wait opacity-60' : ''}`}
     >
-      <p className="font-medium">{busy ? 'Adding PDFs…' : 'Drop PDFs here or click to choose'}</p>
+      <p className="font-medium">{busy ? 'Adding files…' : 'Drop files here or click to choose'}</p>
       <p className="mt-1 text-sm text-slate-500">
-        Lecture slides, textbook chapters, lab specs, past exams · up to 20 MB and 300 pages each
+        PDF, PowerPoint (.pptx), Word (.docx), images, text or Markdown · up to 300 pages each
+      </p>
+      <p className="mt-0.5 text-xs text-slate-500">
+        Other formats are turned into a PDF in your browser; keep this tab open while that runs.
       </p>
       <input
         ref={inputRef}
         type="file"
-        accept="application/pdf,.pdf"
+        accept={ACCEPT}
         multiple
         hidden
         data-testid="file-input"

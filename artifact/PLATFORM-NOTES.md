@@ -144,6 +144,49 @@ on the same page. This was the last A1 "Done when" item.
 - **D-22 Call count (A-01)** counts calls the app started this session, including
   ones that later failed or were stopped. It resets on reload.
 
+## PowerPoint, Word, images and text (added before A3, at the user's request)
+
+- **D-23 Everything becomes a PDF in the browser.** `src/convert/` turns .pptx,
+  .docx, PNG/JPEG/WebP/GIF, .txt and .md into a PDF before ingest, so the reader,
+  search, outline, vision and tutor stay PDF-only. Each slide or page is rendered
+  offscreen:
+  - .pptx with pptx-preview (one slide at a time);
+  - .docx with docx-preview (Word's own page breaks);
+  - .txt and .md as A4 pages, with Markdown through the sanitizing renderer;
+  - images become one page each.
+
+  Each page is captured with modern-screenshot as a JPEG (about 1800 px on its long
+  side). The PDF is built with pdf-lib: the page image plus an invisible text layer
+  (rendering mode 3) in embedded Noto Sans and Noto Sans Hebrew subsets. pdf.js
+  reads the text back for search, selection and the outline heuristic, including
+  Hebrew in reading order (tested in node). The stored asset is the PDF; the doc row
+  keeps the original filename and `source`.
+- **D-24 Rendering waits.** Slides with charts or SVG wait until the DOM has been
+  quiet for 300 ms, then for 3 animation frames, then a short quiet again. Charts
+  draw over several frames, and animation frames pause while the tab is hidden, so
+  a hidden tab delays the conversion instead of capturing blank charts. The upload
+  box asks you to keep the tab open.
+- **D-25 pptx-preview needs help.**
+  - Some generators list parts in `[Content_Types].xml` that the file doesn't
+    contain; pptx-preview then finds no slides. `normalizePptx` drops those entries.
+  - It labels untitled charts with a Chinese placeholder ("图表标题"); those SVG
+    text nodes are removed.
+  - Its list mode renders nothing; `renderSingleSlide(i)` works.
+  - Licence: the npm package is free for personal and commercial use, but its
+    source is closed (minified). Replacing it means writing a PPTX renderer.
+- **D-26 Limits and refusals.**
+  - Files to convert may be up to 60 MB; the resulting PDF must fit the 20 MB
+    assets cap, and is refused with an explanation if it doesn't.
+  - Old binary .ppt/.doc (OLE) files are refused with "save as .pptx/.docx or
+    export a PDF". So are .odt/.odp/.xlsx/.rtf/.key.
+  - Converted pages are flagged visual-heavy from the rendered content (images,
+    SVG, charts and tables covering ≥ 20%, or < 300 characters), not from the
+    all-image PDF.
+  - Tall content is split at gaps between lines and padded to full-height pages,
+    so short leftover pages don't fool the heading heuristic.
+- Test files are generated in code (`dev/officeFixtures.ts`, with pptxgenjs and
+  docx as devDependencies, never in the build); no Office file is committed.
+
 ## Still open
 
 - Streaming and time to first text for a long `default`-tier answer with a page
