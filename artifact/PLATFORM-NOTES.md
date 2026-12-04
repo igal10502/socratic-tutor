@@ -220,6 +220,25 @@ on the same page. This was the last A1 "Done when" item.
     before it writes.
   - While the tutor thinks, it shows the seconds elapsed.
 
+- **D-30 Custom geometry and SmartArt.**
+  - Custom shapes (and PowerPoint's own shapes saved as custom geometry, as
+    SmartArt does) are drawn through their guides. Every DrawingML formula is
+    supported (`*/ +- +/ ?: abs at2 cat2 sat2 cos sin tan max min mod pin sqrt
+    val`), as are the built-in names (w, h, ss, hc, vc, wd2…ssd32, cd2…7cd8).
+    Unknown guide names used to count as 0, collapsing points into the corner:
+    wedges and huge filled areas.
+  - Paths marked `fill="none"` are only stroked, and `stroke="0"` only filled.
+  - `arcTo` angles are converted to the ellipse's parametric angle.
+  - SmartArt text uses its own text box (`dsp:txXfrm`), and each diagram is
+    matched to its drawing through its data part, not by document order.
+- **D-31 Reader lists.**
+  - Search hits are listed in page order, not by score (user request).
+  - Outline rows keep one layout: page number in a fixed column on the left, and
+    the title starting at the same edge whatever its script (`unicode-bidi:
+    plaintext`, so Hebrew still reads correctly).
+  - Titles are clamped to two lines, levels are indented, and the current section
+    has an accent bar and stays scrolled into view.
+
 ## Still open
 
 - Streaming and time to first text for a long `default`-tier answer with a page

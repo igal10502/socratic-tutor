@@ -70,28 +70,51 @@ function useElementWidth<T extends HTMLElement>() {
 
 function OutlinePanel({ outline, page, onGo, pending }: { outline: OutlineItem[]; page: number; onGo: (p: number) => void; pending?: boolean }) {
   const active = activeOutlineIndex(outline, page)
+  const activeRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    activeRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [active])
   if (!outline.length)
-    return <p className="p-4 text-sm text-slate-500">{pending ? 'Reading the outline…' : 'This PDF has no outline or headings.'}</p>
+    return <p className="p-4 text-sm text-slate-500">{pending ? 'Reading the outline…' : 'This document has no outline or headings.'}</p>
   return (
-    <ol className="p-2 text-sm" aria-label="Outline">
-      {outline.map((item, i) => (
-        <li key={`${item.page}-${i}`}>
-          <button
-            type="button"
-            onClick={() => onGo(item.page)}
-            aria-current={i === active ? 'true' : undefined}
-            style={{ paddingInlineStart: `${0.5 + (item.level - 1) * 0.9}rem` }}
-            className={`flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-start hover:bg-slate-100 dark:hover:bg-slate-800 ${
-              i === active ? 'bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300' : ''
-            }`}
-          >
-            <span className="min-w-0 flex-1" dir="auto">
-              {item.title}
-            </span>
-            <span className="shrink-0 text-xs text-slate-400">{item.page}</span>
-          </button>
-        </li>
-      ))}
+    <ol className="flex flex-col gap-px p-2 text-sm" aria-label="Outline">
+      {outline.map((item, i) => {
+        const current = i === active
+        const level = Math.min(item.level, 4) - 1
+        return (
+          <li key={`${item.page}-${i}`}>
+            <button
+              ref={current ? activeRef : undefined}
+              type="button"
+              onClick={() => onGo(item.page)}
+              aria-current={current ? 'true' : undefined}
+              title={item.title}
+              // Fixed layout for every row: page number left, title after it. Hebrew
+              // titles read right-to-left inside their line but start at the same edge.
+              className={`group grid w-full grid-cols-[2rem_1fr] items-start gap-2 rounded-md border-s-2 py-1.5 pe-2 text-left transition-colors ${
+                current
+                  ? 'border-indigo-500 bg-indigo-50 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-200'
+                  : 'border-transparent text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <span
+                className={`mt-px text-right text-xs leading-5 tabular-nums ${
+                  current ? 'font-semibold text-indigo-600 dark:text-indigo-300' : 'text-slate-400 group-hover:text-slate-500'
+                }`}
+              >
+                {item.page}
+              </span>
+              <span
+                dir="auto"
+                style={{ unicodeBidi: 'plaintext', textAlign: 'left', paddingLeft: `${level * 0.85}rem` }}
+                className={`line-clamp-2 leading-5 ${current ? 'font-medium' : ''} ${level > 0 ? 'text-[13px] text-slate-500 dark:text-slate-400' : ''}`}
+              >
+                {item.title}
+              </span>
+            </button>
+          </li>
+        )
+      })}
     </ol>
   )
 }

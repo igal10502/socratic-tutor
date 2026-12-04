@@ -10,9 +10,9 @@ describe('PageIndex', () => {
   idx.add(3, 'Deadlock needs four conditions.')
   idx.add(4, 'תזמון תהליכים במערכת הפעלה')
 
-  it('requires every word, the last as a prefix, best page first', () => {
-    expect(idx.search('quantum').map((h) => h.page)).toEqual([2, 1])
-    expect(idx.search('process quant').map((h) => h.page)).toEqual([2, 1])
+  it('requires every word, the last as a prefix, listed in page order', () => {
+    expect(idx.search('quantum').map((h) => h.page)).toEqual([1, 2])
+    expect(idx.search('process quant').map((h) => h.page)).toEqual([1, 2])
     expect(idx.search('sched').map((h) => h.page)).toEqual([1, 2])
     expect(idx.search('deadlock quantum')).toEqual([])
     expect(idx.search('   ')).toEqual([])

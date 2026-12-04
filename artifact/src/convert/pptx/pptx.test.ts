@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyModifiers, colorMap, css, hexToRgba, readColor, themeScheme, type ColorContext } from './color.ts'
-import { adjustValues, presetGeometry, type PathSink } from './geometry.ts'
+import { adjustValues, customGeometry, evalFormula, evalGuides, presetGeometry, type PathSink } from './geometry.ts'
 import { layoutParagraph, layoutText, type BodyBox, type Paragraph } from './layout.ts'
 import { parseRels, resolveTarget, type Part } from './package.ts'
 import { findPlaceholder, placeholderOf, themeFonts } from './render.ts'
@@ -171,5 +171,43 @@ describe('geometry', () => {
     expect(p.ops[0]).toBe('M 0,15')
     expect(presetGeometry('straightConnector1', 10, 10).fillable).toBe(false)
     expect(presetGeometry('somethingNew', 10, 10).fillable).toBe(true)
+  })
+
+  it('evaluates guide formulas, in order, with built-in names', () => {
+    const v = { w: 100, h: 50, adj: 25000, a: 10, b: -4 }
+    expect(evalFormula('*/ w adj 100000', v)).toBe(25)
+    expect(evalFormula('+- w 0 a', v)).toBe(90)
+    expect(evalFormula('+/ a w 2', v)).toBe(55)
+    expect(evalFormula('?: b a w', v)).toBe(100)
+    expect(evalFormula('pin 0 adj 20000', v)).toBe(20000)
+    expect(evalFormula('abs b', v)).toBe(4)
+    expect(evalFormula('max a w', v)).toBe(100)
+    expect(evalFormula('mod 3 4 0', v)).toBe(5)
+    expect(Math.round(evalFormula('cos 10 5400000', v))).toBe(0)
+    expect(Math.round(evalFormula('at2 0 10', v))).toBe(5400000)
+    expect(evalFormula('val unknownName', v)).toBe(0)
+    const g = evalGuides(
+      el('<a:custGeom><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst><a:gdLst><a:gd name="x1" fmla="*/ ss adj 100000"/><a:gd name="x2" fmla="+- r 0 x1"/></a:gdLst></a:custGeom>'),
+      200,
+      100,
+    )
+    expect([g.x1, g.x2, g.hc, g.wd4, g.cd4]).toEqual([50, 150, 100, 50, 5400000])
+  })
+
+  it('draws custom paths through guides, filling and stroking only the paths meant for it', () => {
+    // A chevron defined with guides (as SmartArt writes them), plus an outline-only path.
+    const geom = el(
+      '<a:custGeom><a:avLst/><a:gdLst><a:gd name="x1" fmla="*/ w 3 4"/></a:gdLst><a:pathLst>' +
+        '<a:path><a:moveTo><a:pt x="l" y="t"/></a:moveTo><a:lnTo><a:pt x="x1" y="t"/></a:lnTo><a:lnTo><a:pt x="r" y="vc"/></a:lnTo><a:lnTo><a:pt x="x1" y="b"/></a:lnTo><a:lnTo><a:pt x="l" y="b"/></a:lnTo><a:close/></a:path>' +
+        '<a:path fill="none" w="10" h="10"><a:moveTo><a:pt x="0" y="5"/></a:moveTo><a:lnTo><a:pt x="10" y="5"/></a:lnTo></a:path>' +
+        '</a:pathLst></a:custGeom>',
+    )
+    const g = customGeometry(geom, 200, 100)
+    const fill = rec()
+    g.draw(fill)
+    expect(fill.ops).toEqual(['M 0,0', 'L 150,0', 'L 200,50', 'L 150,100', 'L 0,100', 'Z'])
+    const stroke = rec()
+    g.stroke!(stroke)
+    expect(stroke.ops).toEqual(['M 0,0', 'L 150,0', 'L 200,50', 'L 150,100', 'L 0,100', 'Z', 'M 0,50', 'L 200,50'])
   })
 })

@@ -9,7 +9,7 @@ import { drawChart } from './chart.ts'
 import { colorMap, css, hexToRgba, readColor, themeScheme, type ColorContext, type Rgba } from './color.ts'
 import { customGeometry, presetGeometry, adjustValues, type Geometry } from './geometry.ts'
 import { layoutText, type BodyBox, type Paragraph, type Run } from './layout.ts'
-import { spTree, type Deck, type Part, type SlideRef } from './package.ts'
+import { spTree, type Deck, type Part, type Rel, type SlideRef } from './package.ts'
 import { applyRunProps, autoNumber, familyFor, PT_TO_PX, resolvePara, type Fonts, type Layer, type RunStyle, type StyleContext } from './styles.ts'
 import { attr, emu, find, kid, kids, num, path, relId } from './xml.ts'
 
@@ -247,6 +247,14 @@ function geometryOf(spPr: Element | null, w: number, h: number): Geometry {
 function pathFor(g: Geometry): Path2D {
   const p = new Path2D()
   g.draw(p)
+  return p
+}
+
+/** The outline to stroke: custom geometry may stroke different paths than it fills. */
+function strokePathFor(g: Geometry, fillPath: Path2D): Path2D {
+  if (!g.stroke) return fillPath
+  const p = new Path2D()
+  g.stroke(p)
   return p
 }
 
@@ -575,7 +583,7 @@ async function drawSp(env: Env, part: Part, el: Element) {
   }
   if (g.fillable) await paintFill(env, fill, p, xf.w, xf.h)
   const ln = [...spPrs].reverse().map((s) => kid(s, 'ln')).find((l) => l) ?? null
-  paintStroke(env, readLine(ln, style, env, part), p, g, xf.w, xf.h, attr(kid(geomHolder, 'prstGeom'), 'prst') ?? '')
+  paintStroke(env, readLine(ln, style, env, part), strokePathFor(g, p), g, xf.w, xf.h, attr(kid(geomHolder, 'prstGeom'), 'prst') ?? '')
   const visual = (fill && fill.kind !== 'none') || !g.fillable
   ctx.restore()
 
@@ -598,9 +606,11 @@ async function drawSp(env: Env, part: Part, el: Element) {
     fontColor: fontRef ? readColor(fontRef, env.colors) : null,
     part,
   }
+  // SmartArt shapes may place their text in a separate box (dsp:txXfrm).
+  const tx = readXfrm(kid(el, 'txXfrm')) ?? xf
   ctx.save()
-  enter(ctx, xf, false)
-  drawText(env, src, xf.w, xf.h)
+  enter(ctx, tx, false)
+  drawText(env, src, tx.w, tx.h)
   ctx.restore()
 }
 
@@ -620,7 +630,7 @@ async function drawPic(env: Env, part: Part, el: Element) {
   ctx.save()
   enter(ctx, xf, true)
   const g = geometryOf(spPr, xf.w, xf.h)
-  paintStroke(env, readLine(kid(spPr, 'ln'), kid(el, 'style'), env, part), pathFor(g), g, xf.w, xf.h, prst ?? 'rect')
+  paintStroke(env, readLine(kid(spPr, 'ln'), kid(el, 'style'), env, part), strokePathFor(g, pathFor(g)), g, xf.w, xf.h, prst ?? 'rect')
   addVisual(env, xf.w, xf.h)
   ctx.restore()
 }
@@ -785,9 +795,18 @@ async function drawFrame(env: Env, part: Part, el: Element) {
     return
   }
   if (uri.endsWith('/diagram')) {
-    // SmartArt: draw its pre-rendered drawing part (dsp shapes, frame-relative).
-    const drawings = [...part.rels.values()].filter((r) => r.type === 'diagramDrawing')
-    const rel = drawings[diagramCounter++ % Math.max(1, drawings.length)]
+    // SmartArt: draw its pre-rendered drawing part (dsp shapes, frame-relative). The
+    // diagram's data part names its drawing (dsp:dataModelExt relId, a rel of this
+    // part); fall back to document order.
+    let rel: Rel | null = null
+    const dataRel = part.rels.get(relId(kid(data, 'relIds'), 'dm') ?? '')
+    const dataPart = dataRel ? await env.deck.part(dataRel.target) : null
+    const ext = dataPart ? find(dataPart.doc, 'dataModelExt') : null
+    if (ext) rel = part.rels.get(attr(ext, 'relId') ?? '') ?? null
+    if (!rel) {
+      const drawings = [...part.rels.values()].filter((r) => r.type === 'diagramDrawing')
+      rel = drawings[diagramCounter++ % Math.max(1, drawings.length)] ?? null
+    }
     const drawing = rel ? await env.deck.part(rel.target) : null
     const tree = drawing ? find(drawing.doc, 'spTree') : null
     if (tree && drawing) {

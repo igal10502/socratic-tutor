@@ -14,16 +14,18 @@ export interface PathSink {
 export interface Geometry {
   /** False for lines and connectors: stroke only. */
   fillable: boolean
+  /** The outline to fill (and to stroke, unless `stroke` is given). */
   draw(p: PathSink): void
+  /** The outline to stroke, when it differs from the fill (custom geometry). */
+  stroke?(p: PathSink): void
 }
 
-/** Preset adjust values from <a:avLst><a:gd name="adj" fmla="val 25000"/>. */
+/** Preset adjust values from <a:avLst><a:gd name="adj" fmla="val 25000"/> (formulas evaluated too). */
 export function adjustValues(prstGeom: Element | null): Record<string, number> {
   const out: Record<string, number> = {}
   for (const gd of kids(kid(prstGeom, 'avLst'), 'gd')) {
-    const m = /^val\s+(-?\d+)/.exec(attr(gd, 'fmla') ?? '')
     const name = attr(gd, 'name')
-    if (m && name) out[name] = Number(m[1])
+    if (name) out[name] = evalFormula(attr(gd, 'fmla') ?? 'val 0', out)
   }
   return out
 }
@@ -228,83 +230,167 @@ export function presetGeometry(name: string, w: number, h: number, adj: Record<s
   }
 }
 
-/** <a:custGeom>: each <a:path> scaled from its own w/h to the shape's box. */
+// ---------- guides (DrawingML shape formulas) ----------
+
+const DEG = 60000 // angles are in 60000ths of a degree
+const toRad = (a: number) => (a / DEG) * (Math.PI / 180)
+
+/** Built-in guide values for a shape of w × h (in the guide's units, usually EMU). */
+export function builtinGuides(w: number, h: number): Record<string, number> {
+  const ss = Math.min(w, h)
+  const ls = Math.max(w, h)
+  const g: Record<string, number> = { w, h, l: 0, t: 0, r: w, b: h, hc: w / 2, vc: h / 2, ss, ls }
+  for (const d of [2, 3, 4, 5, 6, 8, 10, 12, 16, 32]) {
+    g[`wd${d}`] = w / d
+    g[`hd${d}`] = h / d
+    g[`ssd${d}`] = ss / d
+  }
+  Object.assign(g, { cd2: 10800000, cd4: 5400000, cd8: 2700000, '3cd4': 16200000, '3cd8': 8100000, '5cd8': 13500000, '7cd8': 18900000 })
+  return g
+}
+
+/**
+ * Evaluate one guide formula ("*\/ w adj 100000", "+- r 0 x1", "?: x y z", …) against
+ * the values defined so far. Unknown names count as 0.
+ */
+export function evalFormula(fmla: string, vars: Record<string, number>): number {
+  const [op, ...args] = fmla.trim().split(/\s+/)
+  const v = args.map((a) => {
+    const n = Number(a)
+    return Number.isFinite(n) ? n : (vars[a] ?? 0)
+  })
+  const [x = 0, y = 0, z = 0] = v
+  switch (op) {
+    case 'val':
+      return x
+    case '*/':
+      return z === 0 ? 0 : (x * y) / z
+    case '+-':
+      return x + y - z
+    case '+/':
+      return z === 0 ? 0 : (x + y) / z
+    case '?:':
+      return x > 0 ? y : z
+    case 'abs':
+      return Math.abs(x)
+    case 'at2':
+      return (Math.atan2(y, x) * 180 * DEG) / Math.PI
+    case 'cat2':
+      return x * Math.cos(Math.atan2(z, y))
+    case 'sat2':
+      return x * Math.sin(Math.atan2(z, y))
+    case 'cos':
+      return x * Math.cos(toRad(y))
+    case 'sin':
+      return x * Math.sin(toRad(y))
+    case 'tan':
+      return x * Math.tan(toRad(y))
+    case 'max':
+      return Math.max(x, y)
+    case 'min':
+      return Math.min(x, y)
+    case 'mod':
+      return Math.sqrt(x * x + y * y + z * z)
+    case 'pin':
+      return y < x ? x : y > z ? z : y
+    case 'sqrt':
+      return Math.sqrt(Math.max(0, x))
+    default:
+      return 0
+  }
+}
+
+/** Built-ins, then <a:avLst> (adjust values), then <a:gdLst>, each guide in order. */
+export function evalGuides(geom: Element | null, w: number, h: number): Record<string, number> {
+  const vars = builtinGuides(w, h)
+  for (const list of ['avLst', 'gdLst']) {
+    for (const gd of kids(kid(geom, list), 'gd')) {
+      const name = attr(gd, 'name')
+      if (name) vars[name] = evalFormula(attr(gd, 'fmla') ?? 'val 0', vars)
+    }
+  }
+  return vars
+}
+
+/**
+ * <a:custGeom>. Guides are evaluated in EMU (the shape's own size); each <a:path>
+ * has its own coordinate space (its w/h, default the shape's), scaled to the box.
+ * Paths with fill="none" are only stroked; paths with stroke="0" are only filled.
+ */
 export function customGeometry(custGeom: Element, w: number, h: number): Geometry {
+  const EMU = 9525
+  const W = w * EMU
+  const H = h * EMU
+  const vars = evalGuides(custGeom, W, H)
   const paths = kids(kid(custGeom, 'pathLst'), 'path')
-  let fillable = false
-  for (const pth of paths) if (attr(pth, 'fill') !== 'none') fillable = true
-  return {
-    fillable,
-    draw(p) {
-      for (const pth of paths) {
-        const pw = num(attr(pth, 'w'), w) || w
-        const ph = num(attr(pth, 'h'), h) || h
-        const sx = pw ? w / pw : 1
-        const sy = ph ? h / ph : 1
-        const val = (v: string | null, axis: 'x' | 'y') => {
-          const n = Number(v)
-          if (Number.isFinite(n)) return n
-          const size = axis === 'x' ? pw : ph
-          switch (v) {
-            case 'r':
-            case 'w':
-            case 'b':
-            case 'h':
-              return size
-            case 'hc':
-            case 'vc':
-            case 'wd2':
-            case 'hd2':
-              return size / 2
-            default:
-              return 0
-          }
+  const val = (v: string | null) => {
+    if (v === null) return 0
+    const n = Number(v)
+    return Number.isFinite(n) ? n : (vars[v] ?? 0)
+  }
+  const drawPath = (pth: Element, p: PathSink) => {
+    const pw = num(attr(pth, 'w'), W) || W
+    const ph = num(attr(pth, 'h'), H) || H
+    const sx = pw ? w / pw : 0
+    const sy = ph ? h / ph : 0
+    const pt = (el: Element | null): [number, number] => [val(attr(el, 'x')) * sx, val(attr(el, 'y')) * sy]
+    let cx = 0
+    let cy = 0
+    for (const cmd of pth.children) {
+      const pts = kids(cmd, 'pt')
+      switch (cmd.localName) {
+        case 'moveTo':
+          ;[cx, cy] = pt(pts[0])
+          p.moveTo(cx, cy)
+          break
+        case 'lnTo':
+          ;[cx, cy] = pt(pts[0])
+          p.lineTo(cx, cy)
+          break
+        case 'cubicBezTo': {
+          const [a1, a2] = pt(pts[0])
+          const [b1, b2] = pt(pts[1])
+          ;[cx, cy] = pt(pts[2])
+          p.bezierCurveTo(a1, a2, b1, b2, cx, cy)
+          break
         }
-        const pt = (el: Element | null): [number, number] => [val(attr(el, 'x'), 'x') * sx, val(attr(el, 'y'), 'y') * sy]
-        let cx = 0
-        let cy = 0
-        for (const cmd of pth.children) {
-          const pts = kids(cmd, 'pt')
-          switch (cmd.localName) {
-            case 'moveTo':
-              ;[cx, cy] = pt(pts[0])
-              p.moveTo(cx, cy)
-              break
-            case 'lnTo':
-              ;[cx, cy] = pt(pts[0])
-              p.lineTo(cx, cy)
-              break
-            case 'cubicBezTo': {
-              const [a1, a2] = pt(pts[0])
-              const [b1, b2] = pt(pts[1])
-              ;[cx, cy] = pt(pts[2])
-              p.bezierCurveTo(a1, a2, b1, b2, cx, cy)
-              break
-            }
-            case 'quadBezTo': {
-              const [a1, a2] = pt(pts[0])
-              ;[cx, cy] = pt(pts[1])
-              p.quadraticCurveTo(a1, a2, cx, cy)
-              break
-            }
-            case 'arcTo': {
-              const wR = val(attr(cmd, 'wR'), 'x') * sx
-              const hR = val(attr(cmd, 'hR'), 'y') * sy
-              const st = ((num(attr(cmd, 'stAng')) / 60000) * Math.PI) / 180
-              const sw = ((num(attr(cmd, 'swAng')) / 60000) * Math.PI) / 180
-              const ox = cx - wR * Math.cos(st)
-              const oy = cy - hR * Math.sin(st)
-              p.ellipse(ox, oy, wR, hR, 0, st, st + sw, sw < 0)
-              cx = ox + wR * Math.cos(st + sw)
-              cy = oy + hR * Math.sin(st + sw)
-              break
-            }
-            case 'close':
-              p.closePath()
-              break
-          }
+        case 'quadBezTo': {
+          const [a1, a2] = pt(pts[0])
+          ;[cx, cy] = pt(pts[1])
+          p.quadraticCurveTo(a1, a2, cx, cy)
+          break
         }
+        case 'arcTo': {
+          const wR = val(attr(cmd, 'wR')) * sx
+          const hR = val(attr(cmd, 'hR')) * sy
+          const st = toRad(val(attr(cmd, 'stAng')))
+          const sw = toRad(val(attr(cmd, 'swAng')))
+          if (wR <= 0 || hR <= 0) break
+          // DrawingML angles are on the ellipse's circle: convert to the parametric angle.
+          const param = (a: number) => Math.atan2(Math.sin(a) / hR, Math.cos(a) / wR)
+          const p0 = param(st)
+          let p1 = param(st + sw)
+          if (sw > 0 && p1 < p0) p1 += Math.PI * 2
+          if (sw < 0 && p1 > p0) p1 -= Math.PI * 2
+          if (Math.abs(sw) >= Math.PI * 2 - 1e-6) p1 = p0 + Math.sign(sw) * Math.PI * 2
+          const ox = cx - wR * Math.cos(p0)
+          const oy = cy - hR * Math.sin(p0)
+          p.ellipse(ox, oy, wR, hR, 0, p0, p1, sw < 0)
+          cx = ox + wR * Math.cos(p1)
+          cy = oy + hR * Math.sin(p1)
+          break
+        }
+        case 'close':
+          p.closePath()
+          break
       }
-    },
+    }
+  }
+  const filled = paths.filter((pth) => attr(pth, 'fill') !== 'none')
+  const stroked = paths.filter((pth) => attr(pth, 'stroke') !== '0' && attr(pth, 'stroke') !== 'false')
+  return {
+    fillable: filled.length > 0,
+    draw: (p) => filled.forEach((pth) => drawPath(pth, p)),
+    stroke: (p) => stroked.forEach((pth) => drawPath(pth, p)),
   }
 }

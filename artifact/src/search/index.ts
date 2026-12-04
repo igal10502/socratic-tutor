@@ -74,8 +74,8 @@ export class PageIndex {
     return out
   }
 
-  /** Pages matching every word (last word as a prefix), best first, then by page. */
-  search(query: string, limit = 50): SearchHit[] {
+  /** Pages matching every word (last word as a prefix), in page order. */
+  search(query: string, limit = 500): SearchHit[] {
     const words = tokenize(query)
     if (words.length === 0) return []
     let result: Map<number, number> | null = null
@@ -91,7 +91,7 @@ export class PageIndex {
       }
     })
     const scored = [...(result ?? new Map<number, number>()).entries()]
-      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+      .sort((a, b) => a[0] - b[0])
       .slice(0, limit)
     return scored.map(([page, score]) => ({ page, score, snippet: makeSnippet(this.texts.get(page) ?? '', words) }))
   }
