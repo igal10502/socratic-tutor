@@ -35,6 +35,11 @@ interface Env {
   runs: TextRun[]
   visualArea: number
   textChars: number
+  /**
+   * Maps a shape's box from its group's child coordinates to slide px. Groups move
+   * and resize their children's boxes; they never scale line widths or text (D-32).
+   */
+  map: (x: Xfrm) => Xfrm
 }
 
 export type ImageCache = Map<string, Promise<CanvasImageSource | null>>
@@ -78,7 +83,12 @@ export function findPlaceholder(part: Part | null, ph: Ph, isMaster: boolean): E
 
 // ---------- fills and lines ----------
 
-type Fill = { kind: 'none' } | { kind: 'solid'; color: Rgba } | { kind: 'grad'; stops: Array<[number, Rgba]>; angle: number } | { kind: 'image'; blip: Element; part: Part }
+type Fill =
+  | { kind: 'none' }
+  | { kind: 'solid'; color: Rgba }
+  /** Linear at `angle`, or a path gradient (radial from `center`, fractions of the box). */
+  | { kind: 'grad'; stops: Array<[number, Rgba]>; angle: number; center: [number, number] | null }
+  | { kind: 'image'; blip: Element; part: Part }
 
 function readFill(holder: Element | null, env: Env, part: Part, phClr?: Rgba): Fill | null {
   if (!holder) return null
@@ -99,7 +109,18 @@ function readFill(holder: Element | null, env: Env, part: Part, phClr?: Rgba): F
           })
           .filter((s): s is [number, Rgba] => !!s)
         const angle = num(attr(kid(c, 'lin'), 'ang'), 5400000) / 60000
-        return stops.length ? { kind: 'grad', stops, angle } : null
+        // <a:path path="shape|circle|rect"> with <a:fillToRect>: stop 0 at that rect, 100% at the edge.
+        const pathEl = kid(c, 'path')
+        let center: [number, number] | null = null
+        if (pathEl) {
+          const r = kid(pathEl, 'fillToRect')
+          const l = num(attr(r, 'l')) / 100000
+          const t = num(attr(r, 't')) / 100000
+          const rr = num(attr(r, 'r')) / 100000
+          const b = num(attr(r, 'b')) / 100000
+          center = [(l + (1 - rr)) / 2, (t + (1 - b)) / 2]
+        }
+        return stops.length ? { kind: 'grad', stops: stops.sort((a, b) => a[0] - b[0]), angle, center } : null
       }
       case 'blipFill': {
         const blip = kid(c, 'blip')
@@ -264,6 +285,20 @@ async function paintFill(env: Env, fill: Fill | null, p: Path2D, w: number, h: n
   if (fill.kind === 'solid') {
     ctx.fillStyle = css(fill.color)
     ctx.fill(p)
+  } else if (fill.kind === 'grad' && fill.center) {
+    // Path gradient: an ellipse from the center out to the box edges.
+    const [fx, fy] = fill.center
+    const rx = Math.max(fx, 1 - fx) * w || 1
+    const ry = Math.max(fy, 1 - fy) * h || 1
+    ctx.save()
+    ctx.clip(p)
+    ctx.translate(fx * w, fy * h)
+    ctx.scale(rx, ry)
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
+    for (const [pos, c] of fill.stops) g.addColorStop(Math.min(1, Math.max(0, pos)), css(c))
+    ctx.fillStyle = g
+    ctx.fillRect(-2, -2, 4, 4)
+    ctx.restore()
   } else if (fill.kind === 'grad') {
     const a = (fill.angle * Math.PI) / 180
     const cx = w / 2
@@ -502,7 +537,7 @@ function addVisual(env: Env, w: number, h: number) {
 
 // ---------- shapes ----------
 
-interface Xfrm {
+export interface Xfrm {
   x: number
   y: number
   w: number
@@ -561,7 +596,8 @@ function txStyleFor(env: Env, ph: Ph | null): Element | null {
 async function drawSp(env: Env, part: Part, el: Element) {
   const chain = [...inherited(env, part, el), el]
   const spPrs = chain.map((c) => kid(c, 'spPr'))
-  const xf = readXfrm(spPrs.map((s) => kid(s, 'xfrm')).reverse().find((x) => readXfrm(x)) ?? null)
+  const raw = readXfrm(spPrs.map((s) => kid(s, 'xfrm')).reverse().find((x) => readXfrm(x)) ?? null)
+  const xf = raw ? env.map(raw) : null
   if (!xf || (xf.w <= 0 && xf.h <= 0)) return
   const spPr = spPrs[spPrs.length - 1]
   const geomHolder = [...spPrs].reverse().find((s) => kid(s, 'prstGeom') || kid(s, 'custGeom')) ?? spPr
@@ -607,7 +643,8 @@ async function drawSp(env: Env, part: Part, el: Element) {
     part,
   }
   // SmartArt shapes may place their text in a separate box (dsp:txXfrm).
-  const tx = readXfrm(kid(el, 'txXfrm')) ?? xf
+  const txRaw = readXfrm(kid(el, 'txXfrm'))
+  const tx = txRaw ? env.map(txRaw) : xf
   ctx.save()
   enter(ctx, tx, false)
   drawText(env, src, tx.w, tx.h)
@@ -616,7 +653,8 @@ async function drawSp(env: Env, part: Part, el: Element) {
 
 async function drawPic(env: Env, part: Part, el: Element) {
   const chain = [...inherited(env, part, el), el]
-  const xf = readXfrm(chain.map((c) => path(c, 'spPr', 'xfrm')).reverse().find((x) => readXfrm(x)) ?? null)
+  const rawPic = readXfrm(chain.map((c) => path(c, 'spPr', 'xfrm')).reverse().find((x) => readXfrm(x)) ?? null)
+  const xf = rawPic ? env.map(rawPic) : null
   const blipFill = kid(el, 'blipFill')
   if (!xf || !blipFill) return
   const { ctx } = env
@@ -635,22 +673,44 @@ async function drawPic(env: Env, part: Part, el: Element) {
   ctx.restore()
 }
 
+/**
+ * A group maps its children's boxes (in child units, from chOff, scaled by
+ * ext/chExt) into its own box. Only boxes move and resize: line widths and text
+ * are never scaled (scaling the canvas instead caused huge strokes and text).
+ */
+export function groupMap(g: Xfrm, cx0: number, cy0: number, sx: number, sy: number): (c: Xfrm) => Xfrm {
+  return (c) => ({ ...c, x: g.x + (c.x - cx0) * sx, y: g.y + (c.y - cy0) * sy, w: c.w * sx, h: c.h * sy })
+}
+
 async function drawGroup(env: Env, part: Part, el: Element) {
   const x = path(el, 'grpSpPr', 'xfrm')
-  const xf = readXfrm(x)
-  const chOff = kid(x, 'chOff')
-  const chExt = kid(x, 'chExt')
+  const raw = readXfrm(x)
   const { ctx } = env
+  const outer = env.map
   ctx.save()
-  if (xf) {
-    enter(ctx, xf, true)
-    const cw = emu(attr(chExt, 'cx'), xf.w) || xf.w
-    const ch = emu(attr(chExt, 'cy'), xf.h) || xf.h
-    ctx.scale(cw ? xf.w / cw : 1, ch ? xf.h / ch : 1)
-    ctx.translate(-emu(attr(chOff, 'x')), -emu(attr(chOff, 'y')))
+  if (raw) {
+    const g = outer(raw)
+    const cx0 = emu(attr(kid(x, 'chOff'), 'x'))
+    const cy0 = emu(attr(kid(x, 'chOff'), 'y'))
+    const cw = emu(attr(kid(x, 'chExt'), 'cx'))
+    const ch = emu(attr(kid(x, 'chExt'), 'cy'))
+    const sx = cw > 0 ? g.w / cw : 1
+    const sy = ch > 0 ? g.h / ch : 1
+    // Rotation and flips of the group turn its children as a whole.
+    if (g.rot || g.flipH || g.flipV) {
+      ctx.translate(g.x + g.w / 2, g.y + g.h / 2)
+      if (g.rot) ctx.rotate((g.rot * Math.PI) / 180)
+      if (g.flipH || g.flipV) ctx.scale(g.flipH ? -1 : 1, g.flipV ? -1 : 1)
+      ctx.translate(-(g.x + g.w / 2), -(g.y + g.h / 2))
+    }
+    env.map = groupMap(g, cx0, cy0, sx, sy)
   }
-  await drawChildren(env, part, el)
-  ctx.restore()
+  try {
+    await drawChildren(env, part, el)
+  } finally {
+    env.map = outer
+    ctx.restore()
+  }
 }
 
 // Built-in "Medium Style 2 - Accent 1": PowerPoint's default table style, usually
@@ -776,7 +836,8 @@ async function drawTable(env: Env, part: Part, tbl: Element, xf: Xfrm) {
 let diagramCounter = 0
 
 async function drawFrame(env: Env, part: Part, el: Element) {
-  const xf = readXfrm(kid(el, 'xfrm')) ?? readXfrm(path(el, 'spPr', 'xfrm'))
+  const rawFrame = readXfrm(kid(el, 'xfrm')) ?? readXfrm(path(el, 'spPr', 'xfrm'))
+  const xf = rawFrame ? env.map(rawFrame) : null
   const data = path(el, 'graphic', 'graphicData')
   if (!xf || !data) return
   const uri = attr(data, 'uri') ?? ''
@@ -924,6 +985,7 @@ export async function renderSlide(deck: Deck, index: number, canvas: HTMLCanvasE
     runs: [],
     visualArea: 0,
     textChars: 0,
+    map: (x) => x,
   }
   await drawBackground(env, ref)
   // showMasterSp="0" on the slide hides layout and master graphics; on the layout, the master's.

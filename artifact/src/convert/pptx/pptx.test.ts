@@ -3,7 +3,7 @@ import { applyModifiers, colorMap, css, hexToRgba, readColor, themeScheme, type 
 import { adjustValues, customGeometry, evalFormula, evalGuides, presetGeometry, type PathSink } from './geometry.ts'
 import { layoutParagraph, layoutText, type BodyBox, type Paragraph } from './layout.ts'
 import { parseRels, resolveTarget, type Part } from './package.ts'
-import { findPlaceholder, placeholderOf, themeFonts } from './render.ts'
+import { findPlaceholder, groupMap, placeholderOf, themeFonts } from './render.ts'
 import { autoNumber, PT_TO_PX, resolvePara, type ParaStyle, type RunStyle, type StyleContext } from './styles.ts'
 import { parseXml } from './xml.ts'
 
@@ -66,6 +66,20 @@ describe('placeholders', () => {
   it('reads placeholder info from any shape kind', () => {
     expect(placeholderOf(el('<p:pic><p:nvPicPr><p:nvPr><p:ph type="pic" idx="2"/></p:nvPr></p:nvPicPr></p:pic>'))).toEqual({ type: 'pic', idx: '2' })
     expect(placeholderOf(el('<p:sp><p:nvSpPr><p:nvPr/></p:nvSpPr></p:sp>'))).toBeNull()
+  })
+
+  it('maps group children into the group box without scaling anything else', () => {
+    // As in Lesson01 slide 15: a group 4800600 x 2667000 EMU whose children use
+    // units of 3024 x 1680 (about 1600x smaller).
+    const E = 9525
+    const g = { x: 5105400 / E, y: 838200 / E, w: 4800600 / E, h: 2667000 / E, rot: 0, flipH: false, flipV: false }
+    const map = groupMap(g, 2304 / E, 528 / E, 4800600 / 3024, 2667000 / 1680)
+    const box = map({ x: 3360 / E, y: 1152 / E, w: 1008 / E, h: 480 / E, rot: 0, flipH: false, flipV: false })
+    // "Programs": 1008 units wide → 168 px, placed inside the group, not 1600x enlarged.
+    expect(Math.round(box.w)).toBe(168)
+    expect(Math.round(box.h)).toBe(80)
+    expect(Math.round(box.x)).toBe(712)
+    expect(Math.round(box.y)).toBe(192)
   })
 
   it('reads theme fonts', () => {

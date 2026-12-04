@@ -239,6 +239,21 @@ on the same page. This was the last A1 "Done when" item.
   - Titles are clamped to two lines, levels are indented, and the current section
     has an accent bar and stays scrolled into view.
 
+- **D-32 Groups never scale strokes or text** (found with the user's real deck,
+  Lesson01, kept only in the git-ignored `data/` folder).
+  - Group children often use small "child units" (e.g. a box 1008 wide in a
+    group scaled about 1600×). Groups used to be drawn by scaling the canvas, so a
+    1 px outline became a band about 1600 px wide (the black "lens" regions), 3 pt
+    arrows became giant red wedges, and text became huge and fell off the slide
+    (the "empty" boxes).
+  - Groups now map each child's box into slide coordinates (`groupMap`) and leave
+    line widths and font sizes alone, as PowerPoint does. Group rotation and flips
+    still turn the children as a whole.
+  - Path gradients (`<a:path path="shape|circle|rect">`, white center to edge
+    color) are drawn as elliptical radial fills clipped to the shape.
+  - On the real deck: 55 slides convert in 1.2 s in dev (about 1 minute with
+    pptx-preview), giving a 6.5 MB PDF with 41 outline headings.
+
 ## Still open
 
 - Streaming and time to first text for a long `default`-tier answer with a page
