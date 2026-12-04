@@ -35,6 +35,9 @@ export function mergeSkills(courseId: string, existing: Skill[], docId: string, 
         level: 0,
         streak: 0,
         failsByKind: {},
+        adversarialInStreak: false,
+        review: null,
+        peakLevel: 0,
         updatedAt: now,
       }
       skills.push(s)

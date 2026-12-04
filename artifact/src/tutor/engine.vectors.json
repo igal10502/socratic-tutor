@@ -1,0 +1,160 @@
+{
+  "about": "Test vectors for applyGrade (SPEC.md 6). Each: input state + question + grade + hint rung + today -> expected state, change and misconception. Language-neutral, so a Python engine.py can run the same file.",
+  "defaults": {
+    "state": { "level": 1, "streak": 0, "adversarialInStreak": false, "failsByKind": {}, "review": null },
+    "question": { "kind": "trace", "targetLevel": 2, "adversarial": false, "isReview": false },
+    "hint": 0,
+    "today": "2026-12-04"
+  },
+  "vectors": [
+    {
+      "name": "first correct answer at the next level starts a streak",
+      "grade": { "verdict": "correct" },
+      "expect": { "state": { "level": 1, "streak": 1 }, "change": "none", "misconception": null }
+    },
+    {
+      "name": "second correct answer in a row at the next level promotes",
+      "state": { "streak": 1 },
+      "grade": { "verdict": "correct" },
+      "expect": { "state": { "level": 2, "streak": 0 }, "change": "promoted", "misconception": null }
+    },
+    {
+      "name": "a nudge (rung 1) still counts toward promotion",
+      "state": { "streak": 1 },
+      "grade": { "verdict": "correct" },
+      "hint": 1,
+      "expect": { "state": { "level": 2, "streak": 0 }, "change": "promoted" }
+    },
+    {
+      "name": "a pointer hint (rung 2) or more doesn't count, and breaks the run",
+      "state": { "streak": 1 },
+      "grade": { "verdict": "correct" },
+      "hint": 2,
+      "expect": { "state": { "level": 1, "streak": 0 }, "change": "none" }
+    },
+    {
+      "name": "a correct answer below the next level leaves the streak alone",
+      "state": { "level": 2, "streak": 1 },
+      "question": { "targetLevel": 2, "isReview": true },
+      "grade": { "verdict": "correct" },
+      "expect": { "state": { "level": 2, "streak": 1 }, "change": "none" }
+    },
+    {
+      "name": "a partial answer resets the streak but isn't a failure",
+      "state": { "streak": 1 },
+      "grade": { "verdict": "partial" },
+      "expect": { "state": { "level": 1, "streak": 0, "failsByKind": {} }, "change": "none", "misconception": null }
+    },
+    {
+      "name": "one wrong answer counts a failure of that kind and passes its misconception on",
+      "state": { "streak": 1 },
+      "grade": { "verdict": "wrong", "misconception": "thinks b = a copies the array" },
+      "expect": { "state": { "level": 1, "streak": 0, "failsByKind": { "trace": 1 } }, "change": "none", "misconception": "thinks b = a copies the array" }
+    },
+    {
+      "name": "failing the same kind twice demotes one level and logs the misconception",
+      "state": { "level": 2, "failsByKind": { "trace": 1 } },
+      "question": { "targetLevel": 3 },
+      "grade": { "verdict": "wrong", "misconception": "off-by-one on half-open ranges" },
+      "expect": { "state": { "level": 1, "streak": 0, "failsByKind": { "trace": 0 } }, "change": "demoted", "misconception": "off-by-one on half-open ranges" }
+    },
+    {
+      "name": "two failures of different kinds don't demote",
+      "state": { "level": 2, "failsByKind": { "fix-bug": 1 } },
+      "question": { "targetLevel": 3 },
+      "grade": { "verdict": "wrong" },
+      "expect": { "state": { "level": 2, "failsByKind": { "fix-bug": 1, "trace": 1 } }, "change": "none", "misconception": null }
+    },
+    {
+      "name": "a demotion with no stated misconception still logs one",
+      "state": { "level": 2, "failsByKind": { "trace": 1 } },
+      "question": { "targetLevel": 3 },
+      "grade": { "verdict": "wrong" },
+      "expect": { "state": { "level": 1 }, "change": "demoted", "misconception": "Missed two \"trace\" questions in a row" }
+    },
+    {
+      "name": "level 0 can't go lower, but the misconception is logged",
+      "state": { "level": 0, "failsByKind": { "define": 1 } },
+      "question": { "kind": "define", "targetLevel": 1 },
+      "grade": { "verdict": "wrong", "misconception": "confuses syntax with semantics" },
+      "expect": { "state": { "level": 0, "failsByKind": { "define": 0 } }, "change": "none", "misconception": "confuses syntax with semantics" }
+    },
+    {
+      "name": "a correct answer clears the failures of its kind",
+      "state": { "failsByKind": { "trace": 1, "fix-bug": 1 } },
+      "grade": { "verdict": "correct" },
+      "expect": { "state": { "streak": 1, "failsByKind": { "trace": 0, "fix-bug": 1 } }, "change": "none" }
+    },
+    {
+      "name": "4 to 5 needs a passed adversarial question: two ordinary correct answers aren't enough",
+      "state": { "level": 4, "streak": 1 },
+      "question": { "kind": "big-o", "targetLevel": 5 },
+      "grade": { "verdict": "correct" },
+      "expect": { "state": { "level": 4, "streak": 2, "adversarialInStreak": false }, "change": "none" }
+    },
+    {
+      "name": "4 to 5 with an adversarial question in the streak promotes to 5",
+      "state": { "level": 4, "streak": 1 },
+      "question": { "kind": "subtle-bug", "targetLevel": 5, "adversarial": true },
+      "grade": { "verdict": "correct" },
+      "expect": { "state": { "level": 5, "streak": 0, "adversarialInStreak": false }, "change": "promoted" }
+    },
+    {
+      "name": "an adversarial pass early in the streak counts when the run completes",
+      "state": { "level": 4, "streak": 1, "adversarialInStreak": true },
+      "question": { "kind": "big-o", "targetLevel": 5 },
+      "grade": { "verdict": "correct" },
+      "expect": { "state": { "level": 5 }, "change": "promoted" }
+    },
+    {
+      "name": "level 5 is the top",
+      "state": { "level": 5, "review": { "intervalIndex": 2, "due": "2026-12-10" } },
+      "question": { "kind": "subtle-bug", "targetLevel": 6, "adversarial": true },
+      "grade": { "verdict": "correct" },
+      "expect": { "state": { "level": 5, "streak": 0 }, "change": "none" }
+    },
+    {
+      "name": "reaching level 3 puts the skill in the review queue, due tomorrow",
+      "state": { "level": 2, "streak": 1 },
+      "question": { "kind": "fix-bug", "targetLevel": 3 },
+      "grade": { "verdict": "correct" },
+      "expect": { "state": { "level": 3, "review": { "intervalIndex": 0, "due": "2026-12-05" } }, "change": "promoted" }
+    },
+    {
+      "name": "a correct review answer moves to the next interval (1 -> 3 days)",
+      "state": { "level": 3, "review": { "intervalIndex": 0, "due": "2026-12-04" } },
+      "question": { "kind": "fix-bug", "targetLevel": 3, "isReview": true },
+      "grade": { "verdict": "correct" },
+      "expect": { "state": { "level": 3, "review": { "intervalIndex": 1, "due": "2026-12-07" } }, "change": "none" }
+    },
+    {
+      "name": "a missed review goes back to the first interval",
+      "state": { "level": 3, "review": { "intervalIndex": 2, "due": "2026-12-04" } },
+      "question": { "kind": "fix-bug", "targetLevel": 3, "isReview": true },
+      "grade": { "verdict": "wrong" },
+      "expect": { "state": { "level": 3, "review": { "intervalIndex": 0, "due": "2026-12-05" } }, "change": "none" }
+    },
+    {
+      "name": "the last interval (14 days) repeats",
+      "state": { "level": 4, "review": { "intervalIndex": 3, "due": "2026-12-04" } },
+      "question": { "kind": "trace", "targetLevel": 4, "isReview": true },
+      "grade": { "verdict": "correct" },
+      "expect": { "state": { "review": { "intervalIndex": 3, "due": "2026-12-18" } }, "change": "none" }
+    },
+    {
+      "name": "review dates cross month and year ends as local dates",
+      "state": { "level": 3, "review": { "intervalIndex": 0, "due": "2026-12-31" } },
+      "question": { "kind": "fix-bug", "targetLevel": 3, "isReview": true },
+      "grade": { "verdict": "correct" },
+      "today": "2026-12-31",
+      "expect": { "state": { "review": { "intervalIndex": 1, "due": "2027-01-03" } }, "change": "none" }
+    },
+    {
+      "name": "taking the reveal rung gives no credit and no failure",
+      "state": { "streak": 1, "failsByKind": { "trace": 1 } },
+      "grade": { "verdict": "revealed" },
+      "hint": 4,
+      "expect": { "state": { "level": 1, "streak": 0, "failsByKind": { "trace": 1 } }, "change": "none", "misconception": null }
+    }
+  ]
+}

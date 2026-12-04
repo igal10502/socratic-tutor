@@ -56,15 +56,41 @@ Added in phase A2 (each Claude call starts from a click and has a Stop button):
     each page is looked at once. "Regenerate" asks again; "Go deeper" uses the
     most capable model.
   - **Ask:** a chat about the selected text, or about the page.
-  - **Check** arrives in A3.
+  - **Check:** see "Added in phase A3" below.
 - **Answers:** Markdown with KaTeX math, highlighted code, tables and Mermaid
   diagrams. A `[p.N]` citation jumps the reader to that page.
 - **Figures:** on visual-heavy pages, **Figures** outlines what the vision pass
   found. Clicking an outline explains that figure, using the whole page plus a crop.
 - **Skills** (sidebar tab): build the skill map from the PDF (merged into the
   course map), rename or remove subskills, jump to their pages. Levels show as
-  10-cell bars; they start moving in A3.
+  10-cell bars that move as you answer check questions.
 - **Usage:** the header shows "Tutor uses your Claude plan · N calls this session".
+
+Added in phase A3 (the engine is plain code in `src/tutor/engine.ts`; Claude only
+writes questions and grades answers):
+
+- **Check tab:** pick a subskill under "Practise", then **Ask me a question**.
+  One question at a time, with the drill that fits the next level (define and
+  restate for level 1 up to tricky drills for level 5, such as finding a subtle bug or an input
+  that breaks the code).
+  - **Hint** climbs a ladder: nudge, pointer, worked example. More than a nudge
+    still gets graded but does not count toward promotion.
+  - **Show answer** reveals the model answer: no credit, no penalty.
+  - After a miss, the next question is a fresh one of the same kind.
+    **Explain what I missed** opens an explanation in the Explain tab.
+- **Levels:** two correct answers in a row at the next level promote (level 5
+  also needs one tricky question in the streak). A second miss on the same kind
+  of question drops a level and logs the misconception. The target is level 3,
+  or 4 in exam and interview mode.
+- **Review and interleaving:** a subskill at level 3 or above is due again after
+  1, 3, 7 and 14 days (a miss starts over). A due review, or every fifth
+  question, comes from another subskill.
+- **Mistakes log:** open misconceptions show under the question for the chosen
+  subskill; **Got it** closes one. Attempts and mistakes are stored per course.
+- In the dev mock, the grade depends on your answer: include the word "wrong" or
+  "partial" to get that verdict; anything else is graded correct.
+- `src/tutor/engine.vectors.json` holds the rules as test vectors; `npm test`
+  runs them.
 
 ## Scripts
 

@@ -3,7 +3,7 @@ import { createClaudePlatform } from '../platform/claudePlatform.ts'
 import { createDevPlatform } from '../platform/devPlatform.ts'
 import { memoryKV } from '../platform/kv.ts'
 import { fakeRuntime } from '../test/fakeRuntime.ts'
-import { newId, readCourse, readDoc, repo, type Course, type StudyDoc } from './model.ts'
+import { newId, readCourse, readDoc, readSkill, repo, timeId, type Course, type StudyDoc } from './model.ts'
 
 const course = (over: Partial<Course> = {}): Course => ({
   id: newId(),
@@ -60,6 +60,37 @@ describe.each([
     expect(await r.getDoc(d1.id)).toBeNull()
     await r.deleteCourse(c2.id)
     expect(await r.listCourses()).toHaveLength(1)
+  })
+})
+
+describe('check records', () => {
+  it('stores attempts, mistakes and the engine fields of a skill', async () => {
+    const r = repo((await createDevPlatform({ storeKV: memoryKV(), fileKV: memoryKV(), latencyMs: 0 })).store)
+    const at = 1_700_000_000_000
+    await r.saveAttempt({
+      id: timeId(at),
+      courseId: 'c1',
+      skillSlug: 'rr',
+      question: 'Q',
+      kind: 'trace',
+      targetLevel: 2,
+      isReview: false,
+      answer: 'A',
+      verdict: 'correct',
+      hintRung: 1,
+      feedback: 'F',
+      levelBefore: 1,
+      levelAfter: 1,
+      at,
+    })
+    await r.saveMistake({ id: timeId(at), courseId: 'c1', skillSlug: 'rr', question: 'Q', answer: 'A', misconception: 'M', pages: [{ doc: 'd', n: 2 }], open: true, at })
+    await r.saveMistake({ id: timeId(at + 1), courseId: 'c2', skillSlug: 'x', question: 'Q', answer: 'A', misconception: 'other course', pages: [], open: true, at })
+    expect(await r.listAttempts('c1')).toMatchObject([{ verdict: 'correct', hintRung: 1, levelBefore: 1 }])
+    expect((await r.listMistakes('c1')).map((m) => m.misconception)).toEqual(['M'])
+    const skill = readSkill('rr', { name: 'RR', level: 3, streak: 1, adversarialInStreak: true, review: { intervalIndex: 1, due: '2026-12-07' }, peakLevel: 4 })
+    expect(skill).toMatchObject({ level: 3, adversarialInStreak: true, review: { intervalIndex: 1, due: '2026-12-07' }, peakLevel: 4 })
+    expect(readSkill('x', { level: 2, review: { due: 'soon' } })).toMatchObject({ review: null, peakLevel: 2 })
+    expect(timeId(at) < timeId(at + 1000)).toBe(true)
   })
 })
 

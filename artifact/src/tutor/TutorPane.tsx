@@ -5,7 +5,9 @@ import { useEffect, useState } from 'react'
 import { button, primaryButton } from '../components/Layout.tsx'
 import { Markdown } from '../components/Markdown.tsx'
 import { useApp } from '../lib/appContext.ts'
-import type { Figure } from './calls.ts'
+import type { ExplainTarget, Figure } from './calls.ts'
+import { CheckTab } from './CheckTab.tsx'
+import type { Check } from './useCheck.ts'
 import { useTutorState } from './client.ts'
 import type { Chat, Explain, Failure, Vision } from './useStudy.ts'
 
@@ -72,6 +74,8 @@ interface Props {
   onCite: (page: number) => void
   pageHref: (page: number) => string
   onShowFigures: () => void
+  check: Check
+  onExplainMissed: (t: ExplainTarget) => void
 }
 
 export function TutorPane(p: Props) {
@@ -127,9 +131,7 @@ export function TutorPane(p: Props) {
           )}
           {p.tab === 'explain' && <ExplainTab {...p} />}
           {p.tab === 'ask' && <AskTab {...p} />}
-          {p.tab === 'check' && (
-            <p className="text-sm text-slate-500">Check questions (and levels on the skill map) arrive in phase A3.</p>
-          )}
+          {p.tab === 'check' && <CheckTab check={p.check} onCite={p.onCite} pageHref={p.pageHref} onExplainMissed={p.onExplainMissed} />}
         </div>
       )}
     </aside>

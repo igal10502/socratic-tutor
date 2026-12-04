@@ -68,7 +68,44 @@ export interface Skill {
   level: number
   streak: number
   failsByKind: Record<string, number>
+  /** Engine state (tutor/engine.ts): the current streak includes an adversarial pass. */
+  adversarialInStreak: boolean
+  /** Spaced review (level 3+): interval 0-3 = 1, 3, 7, 14 days; due is a local date. */
+  review: { intervalIndex: number; due: string } | null
+  /** Highest level reached, so a skill that dropped gets reviewed first. */
+  peakLevel: number
   updatedAt: number
+}
+
+/** One answered check question (SPEC.md 8). */
+export interface Attempt {
+  id: string
+  courseId: string
+  skillSlug: string
+  question: string
+  kind: string
+  targetLevel: number
+  isReview: boolean
+  answer: string
+  verdict: 'correct' | 'partial' | 'wrong' | 'revealed' | 'skipped'
+  hintRung: number
+  feedback: string
+  levelBefore: number
+  levelAfter: number
+  at: number
+}
+
+/** A logged misconception (SPEC.md 8): open until the user closes it. */
+export interface Mistake {
+  id: string
+  courseId: string
+  skillSlug: string
+  question: string
+  answer: string
+  misconception: string
+  pages: PageRef[]
+  open: boolean
+  at: number
 }
 
 /** Cached per-page results (D-12: written only when there is something to store). */
@@ -189,8 +226,64 @@ export function readSkill(slug: string, d: StoreDoc): Skill {
     level: Math.min(Math.max(Math.floor(num(d.level)), 0), 5),
     streak: Math.max(0, Math.floor(num(d.streak))),
     failsByKind: fails,
+    adversarialInStreak: d.adversarialInStreak === true,
+    review: readReview(d.review),
+    peakLevel: Math.min(Math.max(Math.floor(num(d.peakLevel, num(d.level))), 0), 5),
     updatedAt: num(d.updatedAt),
   }
+}
+
+function readReview(v: unknown): Skill['review'] {
+  if (!v || typeof v !== 'object') return null
+  const r = v as Record<string, unknown>
+  const due = str(r.due)
+  if (!DATE_RE.test(due)) return null
+  return { intervalIndex: Math.min(Math.max(Math.floor(num(r.intervalIndex)), 0), 3), due }
+}
+
+const VERDICTS = ['correct', 'partial', 'wrong', 'revealed', 'skipped'] as const
+
+export function readAttempt(id: string, d: StoreDoc): Attempt {
+  return {
+    id,
+    courseId: str(d.courseId),
+    skillSlug: str(d.skillSlug),
+    question: str(d.question).slice(0, 4000),
+    kind: str(d.kind),
+    targetLevel: Math.floor(num(d.targetLevel)),
+    isReview: d.isReview === true,
+    answer: str(d.answer).slice(0, 6000),
+    verdict: VERDICTS.includes(d.verdict as Attempt['verdict']) ? (d.verdict as Attempt['verdict']) : 'wrong',
+    hintRung: Math.floor(num(d.hintRung)),
+    feedback: str(d.feedback).slice(0, 6000),
+    levelBefore: Math.floor(num(d.levelBefore)),
+    levelAfter: Math.floor(num(d.levelAfter)),
+    at: num(d.at),
+  }
+}
+
+export function readMistake(id: string, d: StoreDoc): Mistake {
+  return {
+    id,
+    courseId: str(d.courseId),
+    skillSlug: str(d.skillSlug),
+    question: str(d.question).slice(0, 4000),
+    answer: str(d.answer).slice(0, 6000),
+    misconception: str(d.misconception, 'Misconception').slice(0, 200),
+    pages: Array.isArray(d.pages)
+      ? d.pages.flatMap((p): PageRef[] => {
+          const r = (p ?? {}) as Record<string, unknown>
+          return typeof r.doc === 'string' && num(r.n) >= 1 ? [{ doc: r.doc, n: Math.floor(num(r.n)) }] : []
+        })
+      : [],
+    open: d.open !== false,
+    at: num(d.at),
+  }
+}
+
+/** A sortable, unique id suffix for time-ordered records. */
+export function timeId(now = Date.now()): string {
+  return `${now.toString(36).padStart(9, '0')}-${Math.random().toString(36).slice(2, 8)}`
 }
 
 const body = <T extends { id: string }>(r: T): StoreDoc => {
@@ -255,6 +348,23 @@ export const repo = (store: Store) => ({
     return rows.map(([k]) => k).filter((k) => k.startsWith(`page_${docId}_`))
   },
   deleteKey: (key: string) => store.delete(key),
+
+  saveAttempt: (a: Attempt) => {
+    const { id, ...rest } = a
+    return store.put(`attempt_${a.courseId}_${id}`, rest as unknown as StoreDoc)
+  },
+  async listAttempts(courseId: string): Promise<Attempt[]> {
+    const prefix = `attempt_${courseId}_`
+    return (await store.list('attempt')).filter(([k]) => k.startsWith(prefix)).map(([k, d]) => readAttempt(k.slice(prefix.length), d))
+  },
+  saveMistake: (m: Mistake) => {
+    const { id, ...rest } = m
+    return store.put(`mistake_${m.courseId}_${id}`, rest as unknown as StoreDoc)
+  },
+  async listMistakes(courseId: string): Promise<Mistake[]> {
+    const prefix = `mistake_${courseId}_`
+    return (await store.list('mistake')).filter(([k]) => k.startsWith(prefix)).map(([k, d]) => readMistake(k.slice(prefix.length), d))
+  },
 })
 
 export type Repo = ReturnType<typeof repo>

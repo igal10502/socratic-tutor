@@ -44,7 +44,10 @@ export const TEXT_FIXTURES: Record<string, string> = {
   pong: 'pong',
 }
 
-export const JSON_FIXTURES: Record<string, unknown> = {
+/** A fixture may depend on the request text (e.g. the mock grade reads the answer). */
+export type JsonFixture = unknown | ((input: string) => unknown)
+
+export const JSON_FIXTURES: Record<string, JsonFixture> = {
   default: { ok: true },
   vision: {
     summary: 'A slide with a diagram of a ready queue feeding the CPU, and a small table. (mock)',
@@ -77,16 +80,18 @@ export const JSON_FIXTURES: Record<string, unknown> = {
     ],
   },
   question: {
-    question: 'With q = 4 ms, in what order do P1(10), P2(4), P3(6) first get the CPU?',
-    kind: 'trace',
-    targetLevel: 2,
-    expected: 'P1, P2, P3',
-    rubric: 'Correct order of first dispatch.',
+    question: 'With quantum q = 4 ms, in what order do **P1 (10 ms)**, **P2 (4 ms)** and **P3 (6 ms)** first get the CPU, and when does P2 finish? (mock)',
+    expected: 'P1 runs 0-4, P2 4-8 (finishes at 8), P3 8-12, then P1 again.',
+    rubric: 'Order P1, P2, P3 for the first round; P2 finishes at 8 ms.',
+    hints: ['Look at the arrival order on the slide.', 'Each process runs at most one quantum before going to the back of the queue.', 'With q = 2 and two jobs A(3), B(2): A 0-2, B 2-4 (done), A 4-5.'],
   },
-  grade: {
-    verdict: 'correct',
-    hintLevelUsed: 0,
-    sameKindAsLastFail: false,
-    feedback: 'Right: arrival order decides the first round.',
+  // Mock grading: an answer containing wrong or partial gets that verdict.
+  grade: (input: string) => {
+    // Only the quoted answer (the JSON template after it also says "partial" and "wrong").
+    const answer = (/User answer:\n"""\n([\s\S]*?)\n"""/.exec(input)?.[1] ?? '').toLowerCase()
+    if (answer.includes('wrong'))
+      return { verdict: 'wrong', misconception: 'thinks the shortest job runs first in round robin', feedback: 'Not quite: round robin serves processes in **arrival order**, one quantum each. (mock)' }
+    if (answer.includes('partial')) return { verdict: 'partial', feedback: 'The order is right, but P2 finishes at 8 ms, not 4. (mock)' }
+    return { verdict: 'correct', feedback: 'Right: arrival order decides the first round, and P2 finishes at 8 ms. (mock)' }
   },
 }

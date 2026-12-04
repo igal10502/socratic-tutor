@@ -256,6 +256,37 @@ on the same page. This was the last A1 "Done when" item.
   - **4 December 2026:** the user re-added the deck in the published artifact
     (`bf982fe`) and confirmed it now renders correctly.
 
+## Decisions taken while building A3
+
+- **D-33 The engine is code, not a prompt.** Levels, streaks, demotion, review
+  intervals, drill choice and interleaving live in `src/tutor/engine.ts` as pure
+  functions. Claude writes the question (call d) and grades the answer (call e);
+  it never decides a level. `engine.vectors.json` states the rules as test vectors.
+- **D-34 Hints come with the question.** Call d returns the three hint rungs
+  (nudge, pointer, worked example) with the question, so a hint costs no extra
+  call. The grade call is told how many were used. A hint beyond the nudge means
+  a correct answer does not count toward promotion.
+- **D-35 Engine state lives on the skill row.** The streak, the misses per kind,
+  the adversarial flag, the review interval and due date and the peak level are
+  fields of the skill record, not separate review rows. Attempts and mistakes are
+  their own records (`attempt_<course>_<time>`, `mistake_<course>_<time>`).
+- **D-36 After a miss, the same kind again.** A partial or wrong answer (or a
+  revealed one) makes the next question on that skill a fresh one of the same
+  kind, so a second miss of that kind can demote.
+- **D-37 A misconception is logged once.** If the same text is already open for
+  that skill it is not added again.
+- **D-38 Calls d and e use `cache: false`.** A repeated question or grade would
+  defeat practice. Grading uses the quick tier; it is stricter in exam mode.
+- **D-39 One text box for every drill.** Parsons drag-and-drop and diagram
+  editing are deferred; those drills are answered in words or code.
+- **D-40 The dev mock grades by keyword.** An answer containing "wrong" or
+  "partial" gets that verdict; anything else is correct. Only the quoted answer
+  is read, not the JSON template that follows it.
+- **Checked in the dev mock (4 December 2026):** two correct answers promoted
+  Process states 0 → 1; two wrong "state table" answers demoted it back to 0
+  and logged a misconception; levels and misconceptions survived a reload; the
+  hint ladder and Show answer behaved as above.
+
 ## Still open
 
 - Streaming and time to first text for a long `default`-tier answer with a page
@@ -263,3 +294,5 @@ on the same page. This was the last A1 "Done when" item.
 - A2 "Done when": on a real lecture PDF with a diagram, a chart, a table, a
   formula and a code screenshot (kept out of git), every figure gets a full
   explanation in the published artifact.
+- A3 on claude.ai: run one check session in the published artifact and confirm
+  the question and grade replies validate and levels persist across a reload.

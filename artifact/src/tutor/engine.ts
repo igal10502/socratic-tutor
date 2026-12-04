@@ -1,0 +1,248 @@
+// The tutor engine (SPEC.md 6): levels, promotion and demotion, the review queue,
+// drill choice and interleaving. Pure TypeScript, no I/O; the model never sets
+// levels. It returns a grade; applyGrade() turns it into the next state.
+// Rules from backend/prompts/socratic_tutor.md ("Leveling rules", "Teaching loop",
+// "Drill types", "Spaced review"). Test vectors: engine.vectors.json.
+
+export type Mode = 'course' | 'exam' | 'interview' | 'lab' | 'cram'
+
+export type Verdict = 'correct' | 'partial' | 'wrong'
+
+/** Hint ladder rungs the user climbed (app-tracked): 0 none, 1 nudge, 2 pointer, 3 partial, 4 reveal. */
+export type HintRung = 0 | 1 | 2 | 3 | 4
+
+/** Review intervals in days (SPEC.md 6). */
+export const INTERVALS = [1, 3, 7, 14] as const
+
+export interface ReviewItem {
+  /** 0-3 → 1, 3, 7, 14 days. */
+  intervalIndex: number
+  /** Local date, YYYY-MM-DD. */
+  due: string
+}
+
+export interface SkillState {
+  level: number
+  /** Correct answers in a row at the next level, with at most a nudge. */
+  streak: number
+  /** Whether the current streak includes a passed adversarial question (needed for 5). */
+  adversarialInStreak: boolean
+  /** Failures per question kind since that kind was last answered correctly. */
+  failsByKind: Record<string, number>
+  /** Set once the skill reaches level 3. */
+  review: ReviewItem | null
+}
+
+export interface QuestionInfo {
+  kind: string
+  targetLevel: number
+  adversarial: boolean
+  /** An interleaved or due-review question on an earlier skill. */
+  isReview: boolean
+}
+
+export interface GradeInfo {
+  /** 'revealed' = the user took the reveal rung: no credit, no fail. */
+  verdict: Verdict | 'revealed'
+  misconception?: string | null
+}
+
+export type Change = 'promoted' | 'demoted' | 'none'
+
+export interface ApplyResult {
+  state: SkillState
+  change: Change
+  /** Misconception to log (on a demotion or a wrong answer that names one). */
+  misconception: string | null
+}
+
+export const MAX_LEVEL = 5
+/** Most hint help a correct answer may have used and still count toward promotion. */
+export const NUDGE: HintRung = 1
+
+export function emptySkill(): SkillState {
+  return { level: 0, streak: 0, adversarialInStreak: false, failsByKind: {}, review: null }
+}
+
+/** Target level to move on: 3 by default, 4 in exam and interview modes. */
+export function targetFor(mode: Mode): number {
+  return mode === 'exam' || mode === 'interview' ? 4 : 3
+}
+
+/** Overall = mean level ÷ 5, as a whole percentage. */
+export function overall(levels: number[]): number {
+  if (!levels.length) return 0
+  return Math.round((levels.reduce((a, b) => a + b, 0) / levels.length / MAX_LEVEL) * 100)
+}
+
+// ---------- dates (local calendar dates, never toISOString) ----------
+
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number)
+  const t = new Date(y, m - 1, d + days)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`
+}
+
+export const isDue = (r: ReviewItem | null, today: string) => !!r && r.due <= today
+
+// ---------- grading ----------
+
+/**
+ * Apply one graded answer to a skill.
+ * - Promote one level after two correct answers in a row at the next level
+ *   (question target = level + 1), each with at most a nudge-level hint.
+ *   Level 5 also needs a passed adversarial question in that streak.
+ * - Demote one level when the same kind of question is failed twice; log the
+ *   misconception.
+ * - Review: a skill enters the queue when it reaches level 3 (due tomorrow). A
+ *   correct review answer moves it to the next interval; a miss sends it back to
+ *   the first.
+ */
+export function applyGrade(state: SkillState, q: QuestionInfo, g: GradeInfo, hint: HintRung, today: string): ApplyResult {
+  const s: SkillState = { ...state, failsByKind: { ...state.failsByKind }, review: state.review ? { ...state.review } : null }
+  let change: Change = 'none'
+  let misconception: string | null = null
+  const kind = q.kind
+
+  if (g.verdict === 'correct') {
+    s.failsByKind[kind] = 0
+    const atNext = q.targetLevel === s.level + 1 && s.level < MAX_LEVEL
+    if (atNext && hint <= NUDGE) {
+      s.streak += 1
+      if (q.adversarial) s.adversarialInStreak = true
+      const needsAdversarial = s.level + 1 === MAX_LEVEL
+      if (s.streak >= 2 && (!needsAdversarial || s.adversarialInStreak)) {
+        s.level += 1
+        s.streak = 0
+        s.adversarialInStreak = false
+        change = 'promoted'
+      }
+    } else if (atNext) {
+      // Correct, but with more than a nudge: doesn't count, and breaks the run.
+      s.streak = 0
+      s.adversarialInStreak = false
+    }
+    // Correct answers below the next level (review, interleaving) leave the streak alone.
+    if (q.isReview && s.review) {
+      const next = Math.min(s.review.intervalIndex + 1, INTERVALS.length - 1)
+      s.review = { intervalIndex: next, due: addDays(today, INTERVALS[next]) }
+    }
+  } else {
+    s.streak = 0
+    s.adversarialInStreak = false
+    if (g.verdict === 'wrong') {
+      s.failsByKind[kind] = (s.failsByKind[kind] ?? 0) + 1
+      if (g.misconception) misconception = g.misconception
+      if (s.failsByKind[kind] >= 2) {
+        if (s.level > 0) {
+          s.level -= 1
+          change = 'demoted'
+        }
+        s.failsByKind[kind] = 0
+        misconception = g.misconception || `Missed two "${kind}" questions in a row`
+      }
+    }
+    if (q.isReview && s.review && g.verdict !== 'partial') s.review = { intervalIndex: 0, due: addDays(today, INTERVALS[0]) }
+  }
+
+  // Entering (or leaving) the review queue at level 3.
+  if (s.level >= 3 && !s.review) s.review = { intervalIndex: 0, due: addDays(today, INTERVALS[0]) }
+  return { state: s, change, misconception }
+}
+
+// ---------- drills ----------
+
+/** Drill kinds per target level (skill: "Drill types"); 1 is added for level 0. */
+export const DRILLS: Record<number, string[]> = {
+  1: ['define', 'restate'],
+  2: ['predict-output', 'trace', 'state-table', 'diagram-next-step'],
+  3: ['fill-missing-line', 'parsons', 'fix-bug', 'extend'],
+  4: ['write-from-spec', 'big-o', 'edge-cases', 'tests-first'],
+  5: ['subtle-bug', 'breaking-input', 'compare-designs', 'loop-invariant'],
+}
+
+/** Kinds each mode favours (skill: "Mode adjustments"), tried first. */
+const MODE_FAVOURS: Partial<Record<Mode, string[]>> = {
+  exam: ['define', 'trace', 'state-table', 'loop-invariant', 'big-o'],
+  interview: ['write-from-spec', 'big-o', 'edge-cases', 'compare-designs'],
+  lab: ['fix-bug', 'subtle-bug', 'breaking-input', 'tests-first'],
+}
+
+/** Level-5 drills are adversarial (subtle bug, breaking input, defended trade-off, proof). */
+export const isAdversarial = (kind: string) => DRILLS[5].includes(kind)
+
+/**
+ * The drill kind for a question at `targetLevel`: the mode's favourites first, then
+ * the rest, rotating by how many questions were asked, never the same as last time.
+ */
+export function chooseKind(targetLevel: number, mode: Mode, asked: number, lastKind: string | null): string {
+  const t = Math.min(Math.max(targetLevel, 1), MAX_LEVEL)
+  const all = DRILLS[t]
+  const fav = (MODE_FAVOURS[mode] ?? []).filter((k) => all.includes(k))
+  const ordered = [...fav, ...all.filter((k) => !fav.includes(k))]
+  const options = ordered.length > 1 ? ordered.filter((k) => k !== lastKind) : ordered
+  return options[asked % options.length]
+}
+
+// ---------- what to ask next ----------
+
+export interface SkillRef {
+  id: string
+  state: SkillState
+}
+
+export interface SessionInfo {
+  mode: Mode
+  today: string
+  /** Questions asked on the focus skill since the last interleaved one. */
+  sinceInterleave: number
+  /** Total questions this session (rotates drill kinds). */
+  asked: number
+  lastKind: string | null
+  /** Skills with open misconceptions (prioritised for review). */
+  withMistakes: Set<string>
+  /** Skills that are lower than they were at some point (prioritised for review). */
+  dropped: Set<string>
+}
+
+export interface QuestionPlan {
+  skillId: string
+  targetLevel: number
+  kind: string
+  adversarial: boolean
+  isReview: boolean
+}
+
+/** Interleave one earlier-skill question after this many on the focus skill (4-5). */
+export const INTERLEAVE_AFTER = 4
+
+/**
+ * The next question. Usually on the focus skill at its next level. Every
+ * INTERLEAVE_AFTER questions, or when a review is due, one goes to another skill:
+ * due reviews first, then skills that dropped or have open misconceptions, then the
+ * lowest. A review question is asked at that skill's current level.
+ */
+export function nextQuestion(skills: SkillRef[], focusId: string, s: SessionInfo): QuestionPlan {
+  const focus = skills.find((k) => k.id === focusId) ?? skills[0]
+  const others = skills.filter((k) => k.id !== focus.id)
+  const due = others.filter((k) => isDue(k.state.review, s.today))
+  const interleave = others.length > 0 && (s.sinceInterleave >= INTERLEAVE_AFTER || (due.length > 0 && s.sinceInterleave >= 1))
+  if (interleave) {
+    const score = (k: SkillRef) =>
+      (isDue(k.state.review, s.today) ? 0 : 10) + (s.dropped.has(k.id) ? 0 : 3) + (s.withMistakes.has(k.id) ? 0 : 2) + k.state.level / 10
+    const pick = [...others].sort((a, b) => score(a) - score(b) || a.id.localeCompare(b.id))[0]
+    const target = Math.max(1, pick.state.level)
+    const kind = chooseKind(target, s.mode, s.asked, s.lastKind)
+    return { skillId: pick.id, targetLevel: target, kind, adversarial: isAdversarial(kind), isReview: true }
+  }
+  const target = Math.min(MAX_LEVEL, focus.state.level + 1)
+  const kind = chooseKind(target, s.mode, s.asked, s.lastKind)
+  return { skillId: focus.id, targetLevel: target, kind, adversarial: isAdversarial(kind), isReview: false }
+}
+
+/** Default focus: the first skill in map order (foundations first) below the target. */
+export function defaultFocus(skills: SkillRef[], mode: Mode): string | null {
+  const target = targetFor(mode)
+  return (skills.find((k) => k.state.level < target) ?? skills[0])?.id ?? null
+}

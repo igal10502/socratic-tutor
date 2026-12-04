@@ -27,6 +27,8 @@ import { FigureOverlay } from '../tutor/FigureOverlay.tsx'
 import { SkillPanel } from '../tutor/SkillPanel.tsx'
 import { TutorPane, type TutorTab } from '../tutor/TutorPane.tsx'
 import { useChat, useExplain, useVision, type StudyDoc as Study } from '../tutor/useStudy.ts'
+import { useCheck } from '../tutor/useCheck.ts'
+import type { ExplainTarget } from '../tutor/calls.ts'
 import { OpenWithoutSaving } from './LibraryPage.tsx'
 
 const SAVE_DELAY_MS = 600
@@ -393,6 +395,7 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
   const vision = useVision(study, page)
   const explain = useExplain(study, vision, page)
   const chat = useChat(study, vision, page)
+  const check = useCheck(study, saved?.course ?? null, saved?.doc ?? null, skills, setSkills, page)
 
   const goClamped = useCallback((p: number) => go(clamp(p, 1, pageCount)), [go, pageCount])
   const zoomBy = useCallback((dir: 1 | -1) => setZoom((z) => stepZoom(z, dir)), [])
@@ -628,6 +631,11 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
             onCite={goClamped}
             pageHref={src.hrefFor}
             onShowFigures={() => setShowFigures(true)}
+            check={check}
+            onExplainMissed={(t: ExplainTarget) => {
+              setTutorTab('explain')
+              explain.start({ target: t, page })
+            }}
           />
         )}
       </div>

@@ -12,6 +12,8 @@ export const PROMPT_VERSION = {
   skillMap: 'skills-1',
   explain: 'explain-1',
   chat: 'chat-1',
+  question: 'question-1',
+  grade: 'grade-1',
 } as const
 
 export const PAGE_TEXT_CHARS = 6000
@@ -264,6 +266,8 @@ export type ExplainTarget =
   | { kind: 'page' }
   | { kind: 'selection'; text: string }
   | { kind: 'figure'; figure: Figure }
+  /** After a wrong check answer: re-explain what was missed (skill: Phase 2, step 4). */
+  | { kind: 'missed'; skill: string; question: string; answer: string; feedback: string }
 
 export function explainCall(
   course: CourseContext,
@@ -289,6 +293,21 @@ export function explainCall(
       '"""',
       opts.withImages ? 'The attached image is the whole page, for context.' : '',
       common,
+    ].join('\n')
+  } else if (target.kind === 'missed') {
+    request = [
+      `The user answered a check question on "${target.skill}" and missed part of it. Following "Phase 2: Check understanding", step 4,`,
+      'say briefly what was right, then re-explain the specific part they missed from a different angle than the course material uses.',
+      'Question:',
+      '"""',
+      clip(target.question, SELECTION_CHARS),
+      '"""',
+      'Their answer:',
+      '"""',
+      clip(target.answer, SELECTION_CHARS) || '(no answer)',
+      '"""',
+      `Feedback they were given: ${clip(target.feedback, 1500)}`,
+      'Do not ask a new question; the app asks the next one.',
     ].join('\n')
   } else {
     const f = target.figure
@@ -337,6 +356,132 @@ export function chatCall(course: CourseContext, page: PageContext, selection: st
     images: 'none',
     fixture: 'chat',
   }
+}
+
+// ---------- d: check question ----------
+
+/** What the drill kinds ask for (skill: "Drill types"). */
+export const DRILL_HELP: Record<string, string> = {
+  define: 'state the definition precisely, in the course’s terms',
+  restate: 'restate the core idea in their own words',
+  'predict-output': 'predict the output of a short program',
+  trace: 'trace variable values line by line',
+  'state-table': 'fill in a state table step by step',
+  'diagram-next-step': 'say what a diagram or structure looks like after the next step',
+  'fill-missing-line': 'fill in one missing line of code',
+  parsons: 'reorder shuffled lines of code into a working program (Parsons problem)',
+  'fix-bug': 'find and fix one planted bug',
+  extend: 'extend working code by one feature',
+  'write-from-spec': 'write the code from a short specification',
+  'big-o': 'state and justify the time and space complexity',
+  'edge-cases': 'list the edge cases before coding',
+  'tests-first': 'write the tests first',
+  'subtle-bug': 'find a subtle bug (concurrency, overflow, aliasing, off-by-one, empty input)',
+  'breaking-input': 'write the input that breaks a given solution',
+  'compare-designs': 'compare two designs and defend one against a counter-argument',
+  'loop-invariant': 'prove correctness with a loop invariant',
+}
+
+export interface QuestionRequest {
+  skill: string
+  level: number
+  targetLevel: number
+  kind: string
+  adversarial: boolean
+  isReview: boolean
+  /** Excerpts of the pages that teach the skill: [page number, text]. */
+  pages: Array<[number, string]>
+  docName: string
+  /** Questions already asked this session on this skill (don't repeat them). */
+  asked: string[]
+  /** Open misconceptions on this skill (a question may probe one). */
+  misconceptions: string[]
+}
+
+export interface CheckQuestion {
+  question: string
+  expected: string
+  rubric: string
+  /** Hint ladder: nudge, pointer, partial (the reveal is `expected`). */
+  hints: string[]
+}
+
+export function questionCall(course: CourseContext, r: QuestionRequest): CallSpec {
+  const excerpt = r.pages.map(([n, t]) => `[p.${n}]\n${clip(t, 2000)}`).join('\n\n')
+  const context = [`Document: ${r.docName}`, `Subskill: ${r.skill} (current level ${r.level}/5)`, '', 'Course material:', '"""', clip(excerpt, PAGE_TEXT_CHARS) || '(no text)', '"""'].join('\n')
+  const request = [
+    `Write ONE check question for the subskill "${r.skill}", following "Phase 2: Check understanding".`,
+    `Drill type: ${r.kind} (${DRILL_HELP[r.kind] ?? r.kind}). Target level: ${r.targetLevel}/5 on the skill's scale.`,
+    r.adversarial ? 'This is the adversarial question level 5 requires: make it genuinely tricky.' : '',
+    r.isReview ? 'This is an interleaved review question on an earlier subskill.' : '',
+    'Test understanding, not memory: change the values, names or scenario from the material. Never include the answer in the question.',
+    r.asked.length ? `Don't repeat these earlier questions:\n${r.asked.map((q) => `- ${clip(q, 200).replace(/\n/g, ' ')}`).join('\n')}` : '',
+    r.misconceptions.length ? `Open misconceptions to probe if it fits: ${r.misconceptions.map((m) => `"${m}"`).join(', ')}.` : '',
+    'Reply with only this JSON:',
+    '{"question": "<markdown; include only the code or visual the question needs>",',
+    ' "expected": "<the model answer, markdown>",',
+    ' "rubric": "<what a fully correct answer must contain>",',
+    ' "hints": ["<nudge: where to look>", "<pointer: the concept or invariant involved>", "<partial: a smaller analogous example worked through>"]}',
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return { input: turns(instructionsTurn(course), context, request), tier: 'default', cache: false, images: 'none', fixture: 'question' }
+}
+
+export function validateQuestion(v: unknown): CheckQuestion | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  const question = str(o.question, 4000)
+  const expected = str(o.expected, 6000)
+  if (!question || !expected) return null
+  const hints = Array.isArray(o.hints) ? o.hints.map((h) => str(h, 1500)).filter(Boolean).slice(0, 3) : []
+  return { question, expected, rubric: str(o.rubric, 2000), hints }
+}
+
+// ---------- e: grade an answer ----------
+
+export interface GradeReply {
+  verdict: 'correct' | 'partial' | 'wrong'
+  misconception: string | null
+  feedback: string
+}
+
+export function gradeCall(
+  course: CourseContext,
+  r: { skill: string; kind: string; question: string; expected: string; rubric: string; answer: string; hintsUsed: number },
+): CallSpec {
+  const request = [
+    `Grade the user's answer to this check question on "${r.skill}" (drill: ${r.kind}).`,
+    course.mode === 'exam' ? 'Grade like a strict exam marker and say what would lose points.' : 'Be encouraging but honest: name what was right before what was wrong, and never call a wrong answer right.',
+    'Question:',
+    '"""',
+    clip(r.question, 4000),
+    '"""',
+    'Model answer:',
+    '"""',
+    clip(r.expected, 4000),
+    '"""',
+    `Rubric: ${clip(r.rubric, 2000) || '(match the model answer in substance)'}`,
+    `Hints the user saw: ${r.hintsUsed}.`,
+    'User answer:',
+    '"""',
+    clip(r.answer, 6000) || '(empty)',
+    '"""',
+    'Reply with only this JSON:',
+    '{"verdict": "correct|partial|wrong", "misconception": "<only when wrong: the mistaken belief, one short phrase>", "feedback": "<markdown: what was right, what was wrong or missing>"}',
+  ].join('\n')
+  return { input: turns(instructionsTurn(course), request), tier: 'quick', cache: false, images: 'none', fixture: 'grade' }
+}
+
+export function validateGrade(v: unknown): GradeReply | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  const verdict = typeof o.verdict === 'string' ? o.verdict.trim().toLowerCase() : ''
+  if (verdict !== 'correct' && verdict !== 'partial' && verdict !== 'wrong') return null
+  const feedback = str(o.feedback, 6000)
+  if (!feedback) return null
+  const misconception = verdict === 'wrong' ? str(o.misconception, 160) || null : null
+  return { verdict, misconception, feedback }
 }
 
 // ---------- citations ----------

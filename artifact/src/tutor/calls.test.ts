@@ -5,9 +5,13 @@ import {
   chatCall,
   citedPages,
   explainCall,
+  gradeCall,
   instructionsTurn,
   pageContextText,
   skillMapCall,
+  questionCall,
+  validateGrade,
+  validateQuestion,
   validateSkillMap,
   validateVision,
   visionCall,
@@ -133,7 +137,7 @@ describe('validateSkillMap and mergeSkills', () => {
 
   it('merges by name, replaces this document’s pages and keeps levels', () => {
     const existing: Skill[] = [
-      { slug: skillSlug('Round robin'), courseId: 'c', name: 'Round robin', parent: null, pages: [{ doc: 'd1', n: 2 }, { doc: 'd2', n: 5 }], level: 3, streak: 1, failsByKind: {}, updatedAt: 1 },
+      { slug: skillSlug('Round robin'), courseId: 'c', name: 'Round robin', parent: null, pages: [{ doc: 'd1', n: 2 }, { doc: 'd2', n: 5 }], level: 3, streak: 1, failsByKind: {}, adversarialInStreak: false, review: null, peakLevel: 3, updatedAt: 1 },
     ]
     const r = mergeSkills('c', existing, 'd1', [{ name: 'round ROBIN', pages: [7] }, { name: 'Deadlock', parent: 'OS', pages: [9] }], 50)
     expect(r.skills).toHaveLength(2)
@@ -155,5 +159,61 @@ describe('validateSkillMap and mergeSkills', () => {
 describe('citedPages', () => {
   it('reads [p.N], [p. N] and ranges', () => {
     expect(citedPages('see [p.4], [p. 2] and [pp.7-9]; not p.5')).toEqual([2, 4, 7, 8, 9])
+  })
+})
+
+describe('check questions and grading (calls d and e)', () => {
+  const req = {
+    skill: 'Round robin',
+    level: 1,
+    targetLevel: 2,
+    kind: 'trace',
+    adversarial: false,
+    isReview: false,
+    pages: [[5, 'Each process runs for one quantum.']] as Array<[number, string]>,
+    docName: 'L5.pdf',
+    asked: ['Earlier question about P1'],
+    misconceptions: ['thinks SJF order applies'],
+  }
+
+  it('asks for one question of the engine-chosen kind and level, with hints, and never sends the answer', () => {
+    const spec = questionCall(course, req)
+    const text = spec.input.map((t) => t.content).join('\n')
+    expect(spec).toMatchObject({ tier: 'default', cache: false, fixture: 'question' })
+    expect(text).toContain('Drill type: trace')
+    expect(text).toContain('Target level: 2/5')
+    expect(text).toContain('[p.5]')
+    expect(text).toContain('Earlier question about P1')
+    expect(text).toContain('"thinks SJF order applies"')
+    expect(text).toContain('"hints"')
+    expect(questionCall(course, { ...req, adversarial: true }).input.at(-1)?.content).toContain('adversarial')
+  })
+
+  it('validates a question reply', () => {
+    expect(validateQuestion({ question: 'Q?', expected: 'A', rubric: 'R', hints: ['a', 'b', 'c', 'd', 5] })).toEqual({ question: 'Q?', expected: 'A', rubric: 'R', hints: ['a', 'b', 'c'] })
+    expect(validateQuestion({ question: 'Q?' })).toBeNull()
+    expect(validateQuestion({ expected: 'A' })).toBeNull()
+    expect(validateQuestion('Q?')).toBeNull()
+  })
+
+  it('grades on the quick tier, strictly in exam mode', () => {
+    const spec = gradeCall(course, { skill: 'RR', kind: 'trace', question: 'Q', expected: 'E', rubric: 'R', answer: 'my answer', hintsUsed: 1 })
+    expect(spec).toMatchObject({ tier: 'quick', cache: false })
+    expect(spec.input.at(-1)?.content).toContain('strict exam marker')
+    expect(spec.input.at(-1)?.content).toContain('my answer')
+  })
+
+  it('validates a grade: verdict and feedback required, misconception only when wrong', () => {
+    expect(validateGrade({ verdict: 'Wrong ', misconception: 'x', feedback: 'f' })).toEqual({ verdict: 'wrong', misconception: 'x', feedback: 'f' })
+    expect(validateGrade({ verdict: 'correct', misconception: 'x', feedback: 'f' })).toEqual({ verdict: 'correct', misconception: null, feedback: 'f' })
+    expect(validateGrade({ verdict: 'maybe', feedback: 'f' })).toBeNull()
+    expect(validateGrade({ verdict: 'correct' })).toBeNull()
+  })
+
+  it('re-explains what was missed without asking a new question', () => {
+    const spec = explainCall(course, page, { kind: 'missed', skill: 'RR', question: 'Q?', answer: 'A', feedback: 'F' }, { withImages: false })
+    const last = spec.input.at(-1)!.content
+    expect(last).toContain('from a different angle')
+    expect(last).toContain('Do not ask a new question')
   })
 })
