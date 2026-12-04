@@ -105,6 +105,16 @@
   padding-inline-start: 0.8em;
   color: rgb(71 85 105);
 }
+/* Right-to-left text (F-23): inline code, math and citations keep their own direction. */
+.tutor-md :not(pre) > code,
+.tutor-md .katex,
+.tutor-md a.cite {
+  unicode-bidi: isolate;
+}
+.tutor-md :not(pre) > code,
+.tutor-md .katex {
+  direction: ltr;
+}
 .tutor-md .math-block {
   overflow-x: auto;
   direction: ltr;

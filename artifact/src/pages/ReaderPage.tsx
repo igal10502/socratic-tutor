@@ -15,7 +15,9 @@ import { ingestPdf } from '../ingest/index.ts'
 import { useApp } from '../lib/appContext.ts'
 import { errorText, useLoad } from '../lib/load.ts'
 import { clamp } from '../lib/format.ts'
+import { takeCheckIntent } from '../lib/intent.ts'
 import { getLocalPdf } from '../lib/localPdf.ts'
+import { useNarrow } from '../lib/useNarrow.ts'
 import type { Course, OutlineItem, Skill, StudyDoc } from '../lib/model.ts'
 import { activeOutlineIndex, readPref, stepZoom, writePref } from '../lib/reader.ts'
 import { navigate, routeHash } from '../lib/router.ts'
@@ -59,7 +61,8 @@ function useElementWidth<T extends HTMLElement>() {
     const ro = new ResizeObserver(([entry]) => {
       clearTimeout(t)
       const w = entry.contentRect.width
-      t = setTimeout(() => setWidth(w), 120)
+      // A hidden pane (phone layout) measures 0: keep the last width.
+      if (w > 0) t = setTimeout(() => setWidth(w), 120)
     })
     ro.observe(el)
     return () => {
@@ -352,14 +355,21 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
   const [tab, setTab] = useState<Tab>(() => readPref('reader.tab', 'outline', tabs))
   const [zoom, setZoom] = useState(1)
   const [sidebar, setSidebar] = useState(true)
-  const [tutorOpen, setTutorOpen] = useState(() => platform.capabilities.sample.available && readPref('reader.tutor', 'open', ['open', 'closed']) === 'open')
-  const [tutorTab, setTutorTab] = useState<TutorTab>('explain')
+  // Arriving from Review or the course page: open the Check tab on that subskill.
+  const [intent] = useState(() => (saved && platform.capabilities.sample.available ? takeCheckIntent(saved.course.id) : null))
+  const [tutorOpen, setTutorOpen] = useState(
+    () => platform.capabilities.sample.available && (!!intent || readPref('reader.tutor', 'open', ['open', 'closed']) === 'open'),
+  )
+  const [tutorTab, setTutorTab] = useState<TutorTab>(intent ? 'check' : 'explain')
   const [tutorWidth, setTutorWidth] = useState(() => readWidth())
   useEffect(() => {
     const t = setTimeout(() => writePref(TUTOR_WIDTH_KEY, String(tutorWidth)), 300)
     return () => clearTimeout(t)
   }, [tutorWidth])
   const [showFigures, setShowFigures] = useState(false)
+  // Phone layout: one pane at a time.
+  const narrow = useNarrow()
+  const [pane, setPane] = useState<'contents' | 'page' | 'tutor'>(intent ? 'tutor' : 'page')
   const [mainRef, mainWidth] = useElementWidth<HTMLDivElement>()
   const pageRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -398,6 +408,23 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
   const check = useCheck(study, saved?.course ?? null, saved?.doc ?? null, skills, setSkills, page)
 
   const goClamped = useCallback((p: number) => go(clamp(p, 1, pageCount)), [go, pageCount])
+  /** From the outline, search, skills or a citation: on a phone, also show the page. */
+  const goFromPanel = useCallback(
+    (p: number) => {
+      goClamped(p)
+      if (narrow) setPane('page')
+    },
+    [goClamped, narrow],
+  )
+  const tutorAvailable = platform.capabilities.sample.available
+
+  // ...and ask its question once the skill map is loaded (the click there was the user's action).
+  const intentDone = useRef(false)
+  useEffect(() => {
+    if (intentDone.current || !intent || !loadedSkills.data) return
+    intentDone.current = true
+    if (skills.some((s) => s.slug === intent)) check.start(intent)
+  }, [intent, loadedSkills.data, skills, check])
   const zoomBy = useCallback((dir: 1 | -1) => setZoom((z) => stepZoom(z, dir)), [])
   const openSearch = useCallback(() => {
     setSidebar(true)
@@ -408,6 +435,7 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
     (f: Figure) => {
       setTutorOpen(true)
       setTutorTab('explain')
+      setPane('tutor')
       explain.start({ target: { kind: 'figure', figure: f }, page })
     },
     [explain, page],
@@ -454,27 +482,28 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [page, pageCount, goClamped, zoomBy, openSearch])
 
-  const pageWidth = Math.max(200, Math.floor((mainWidth - 48) * zoom))
+  const pageWidth = Math.max(200, Math.floor((mainWidth - (narrow ? 16 : 48)) * zoom))
   const visual = useMemo(() => new Set(src.visualPages), [src.visualPages])
   const figuresHere = vision.result?.figures.filter((f) => f.bbox) ?? []
-  const tutorAvailable = platform.capabilities.sample.available
   // "Figures" on visual-heavy pages, or wherever the vision pass found some (SPEC.md 9).
   const figuresButton = tutorAvailable && (visual.has(page) || figuresHere.length > 0)
 
   return (
     <div className="flex h-screen flex-col bg-slate-50 text-[15px] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <TopBar>
-        {src.crumbs.map((c, i) => (
+        {(narrow ? src.crumbs.slice(-1) : src.crumbs).map((c, i) => (
           <Crumb key={i} to={c.to}>
             {c.label}
           </Crumb>
         ))}
-        <div className="ms-auto flex items-center gap-2 text-sm">
+        <div className="ms-auto flex shrink-0 items-center gap-1.5 text-sm sm:gap-2">
           <UsageNote />
           <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" />
-          <button type="button" className={button} onClick={() => setSidebar((s) => !s)} aria-pressed={sidebar}>
-            Sidebar
-          </button>
+          {!narrow && (
+            <button type="button" className={button} onClick={() => setSidebar((s) => !s)} aria-pressed={sidebar}>
+              Sidebar
+            </button>
+          )}
           <button type="button" className={button} onClick={() => goClamped(page - 1)} disabled={page <= 1} aria-label="Previous page">
             ‹
           </button>
@@ -498,16 +527,20 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
           <button type="button" className={button} onClick={() => goClamped(page + 1)} disabled={page >= pageCount} aria-label="Next page">
             ›
           </button>
-          <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" />
-          <button type="button" className={button} onClick={() => zoomBy(-1)} aria-label="Zoom out">
-            −
-          </button>
-          <button type="button" className={`${button} w-16`} onClick={() => setZoom(1)} title="Fit width">
-            {Math.round(zoom * 100)}%
-          </button>
-          <button type="button" className={button} onClick={() => zoomBy(1)} aria-label="Zoom in">
-            +
-          </button>
+          {!narrow && (
+            <>
+              <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" />
+              <button type="button" className={button} onClick={() => zoomBy(-1)} aria-label="Zoom out">
+                −
+              </button>
+              <button type="button" className={`${button} w-16`} onClick={() => setZoom(1)} title="Fit width">
+                {Math.round(zoom * 100)}%
+              </button>
+              <button type="button" className={button} onClick={() => zoomBy(1)} aria-label="Zoom in">
+                +
+              </button>
+            </>
+          )}
           {figuresButton && (
             <button
               type="button"
@@ -526,7 +559,7 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
               {vision.status === 'running' ? 'Finding…' : 'Figures'}
             </button>
           )}
-          {tutorAvailable && (
+          {tutorAvailable && !narrow && (
             <button type="button" className={button} onClick={() => setTutorOpen((o) => !o)} aria-pressed={tutorOpen}>
               Tutor
             </button>
@@ -544,9 +577,30 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
         </div>
       )}
 
+      {narrow && (
+        <div role="tablist" aria-label="Panes" className="flex border-b border-slate-200 bg-white text-sm dark:border-slate-800 dark:bg-slate-900">
+          {(['contents', 'page', ...(tutorAvailable ? (['tutor'] as const) : [])] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={pane === k}
+              onClick={() => setPane(k)}
+              className={`flex-1 px-2 py-2.5 capitalize ${pane === k ? 'border-b-2 border-indigo-500 font-medium' : 'text-slate-500'}`}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1">
-        {sidebar && (
-          <aside className="flex w-72 shrink-0 flex-col border-e border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+        {(narrow || sidebar) && (
+          <aside
+            className={`flex-col bg-white dark:bg-slate-900 ${
+              narrow ? (pane === 'contents' ? 'flex min-w-0 flex-1' : 'hidden') : 'flex w-72 shrink-0 border-e border-slate-200 dark:border-slate-800'
+            }`}
+          >
             <div role="tablist" className="flex border-b border-slate-200 text-sm dark:border-slate-800">
               {tabs.map((t) => (
                 <button
@@ -564,10 +618,10 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
               ))}
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {tab === 'outline' && <OutlinePanel outline={src.outline} page={page} onGo={goClamped} pending={src.outlinePending} />}
-              {tab === 'pages' && <PagesPanel pdf={pdf} page={page} visualPages={visual} onGo={goClamped} />}
+              {tab === 'outline' && <OutlinePanel outline={src.outline} page={page} onGo={goFromPanel} pending={src.outlinePending} />}
+              {tab === 'pages' && <PagesPanel pdf={pdf} page={page} visualPages={visual} onGo={goFromPanel} />}
               {tab === 'search' && (
-                <SearchPanel indexKey={src.indexKey} bytes={bytes} filename={src.filename} onGo={goClamped} inputRef={searchInputRef} />
+                <SearchPanel indexKey={src.indexKey} bytes={bytes} filename={src.filename} onGo={goFromPanel} inputRef={searchInputRef} />
               )}
               {tab === 'skills' && saved && (
                 <SkillPanel
@@ -578,7 +632,7 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
                   skills={skills}
                   onSkills={setSkills}
                   onDoc={saved.onDoc}
-                  onGo={goClamped}
+                  onGo={goFromPanel}
                   page={page}
                 />
               )}
@@ -586,8 +640,8 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
           </aside>
         )}
 
-        <main ref={mainRef} className="min-w-0 flex-1 overflow-auto" aria-label="Page view">
-          <div className="flex justify-center p-6" style={{ minWidth: pageWidth + 48 }}>
+        <main ref={mainRef} className={`min-w-0 flex-1 overflow-auto ${narrow && pane !== 'page' ? 'hidden' : ''}`} aria-label="Page view">
+          <div className={`flex justify-center ${narrow ? 'p-2' : 'p-6'}`} style={{ minWidth: pageWidth + (narrow ? 16 : 48) }}>
             <div ref={pageRef} className="relative">
               {/* react-pdf suspends while it loads its own parts; a boundary here keeps
                   the reader (and its open PDF) mounted instead of the whole app. */}
@@ -608,7 +662,7 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
           </div>
         </main>
 
-        {tutorAvailable && tutorOpen && (
+        {tutorAvailable && tutorOpen && !narrow && (
           <Splitter
             label="Resize the tutor"
             width={tutorWidth}
@@ -618,9 +672,9 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
             onReset={() => setTutorWidth(TUTOR_DEFAULT)}
           />
         )}
-        {tutorAvailable && tutorOpen && (
+        {tutorAvailable && (narrow ? pane === 'tutor' : tutorOpen) && (
           <TutorPane
-            width={tutorWidth}
+            width={narrow ? null : tutorWidth}
             page={page}
             tab={tutorTab}
             onTab={setTutorTab}
@@ -628,7 +682,7 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
             vision={vision}
             chat={chat}
             getSelection={getSelection}
-            onCite={goClamped}
+            onCite={goFromPanel}
             pageHref={src.hrefFor}
             onShowFigures={() => setShowFigures(true)}
             check={check}

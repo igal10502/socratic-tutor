@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   addDays,
+  cramPlan,
   applyGrade,
   chooseKind,
   defaultFocus,
@@ -9,6 +10,7 @@ import {
   INTERLEAVE_AFTER,
   isAdversarial,
   nextQuestion,
+  suggestCram,
   overall,
   targetFor,
   type GradeInfo,
@@ -69,8 +71,8 @@ describe('applyGrade (engine.vectors.json)', () => {
 })
 
 describe('targets, overall and dates', () => {
-  it('targets level 3, or 4 in exam and interview modes', () => {
-    expect([targetFor('course'), targetFor('lab'), targetFor('cram'), targetFor('exam'), targetFor('interview')]).toEqual([3, 3, 3, 4, 4])
+  it('targets level 3, or 4 in exam, interview and cram modes', () => {
+    expect([targetFor('course'), targetFor('lab'), targetFor('cram'), targetFor('exam'), targetFor('interview')]).toEqual([3, 3, 4, 4, 4])
   })
 
   it('computes overall as mean level ÷ 5', () => {
@@ -127,5 +129,78 @@ describe('drills and the next question', () => {
   it('focuses by default on the first skill below the target', () => {
     expect(defaultFocus(skills, 'course')).toBe('b')
     expect(defaultFocus(skills, 'exam')).toBe('a')
+  })
+})
+
+describe('review of the focus skill and cram mode', () => {
+  const s = (level: number, over: Partial<SkillState> = {}): SkillState => ({ ...emptySkill(), level, ...over })
+  const session = (over: Partial<SessionInfo> = {}): SessionInfo => ({
+    mode: 'course',
+    today: '2026-12-04',
+    sinceInterleave: 0,
+    asked: 0,
+    lastKind: null,
+    withMistakes: new Set(),
+    dropped: new Set(),
+    ...over,
+  })
+
+  it('asks a due focus skill its review question first, at its current level', () => {
+    const skills: SkillRef[] = [
+      { id: 'a', state: s(3, { review: { intervalIndex: 0, due: '2026-12-04' } }) },
+      { id: 'b', state: s(1) },
+    ]
+    expect(nextQuestion(skills, 'a', session())).toMatchObject({ skillId: 'a', targetLevel: 3, isReview: true })
+    const later = [{ ...skills[0], state: s(3, { review: { intervalIndex: 1, due: '2026-12-07' } }) }, skills[1]]
+    expect(nextQuestion(later, 'a', session())).toMatchObject({ skillId: 'a', targetLevel: 4, isReview: false })
+  })
+
+  it('focuses by default on a skill due for review', () => {
+    const skills: SkillRef[] = [
+      { id: 'a', state: s(0) },
+      { id: 'b', state: s(3, { review: { intervalIndex: 0, due: '2026-12-03' } }) },
+    ]
+    expect(defaultFocus(skills, 'course', '2026-12-04')).toBe('b')
+    expect(defaultFocus(skills, 'course', '2026-12-02')).toBe('a')
+    expect(defaultFocus(skills, 'course')).toBe('a')
+  })
+
+  it('ranks cram skills by exam weight × gap to level 4 and skips the low-yield half', () => {
+    const skills: SkillRef[] = [
+      { id: 'tiny', state: s(3), weight: 1 }, // 1 × 1
+      { id: 'big', state: s(1), weight: 6 }, // 6 × 3
+      { id: 'done', state: s(4), weight: 9 }, // gap 0: skipped
+      { id: 'mid', state: s(2), weight: 3 }, // 3 × 2
+      { id: 'mistake', state: s(3), weight: 1, openMistakes: 2 }, // 5 × 1
+      { id: 'zero', state: s(0), weight: 1 }, // 1 × 4
+      { id: 'low', state: s(3), weight: 2 }, // 2 × 1
+      { id: 'last', state: s(3), weight: 1 }, // 1 × 1
+    ]
+    const plan = cramPlan(skills)
+    expect(plan.ranked).toEqual(['big', 'mid', 'mistake', 'zero'])
+    expect(plan.skipped).toEqual(['tiny', 'done', 'low', 'last'])
+    expect(defaultFocus(skills, 'cram')).toBe('big')
+    // Few skills: keep at least three.
+    expect(cramPlan(skills.slice(0, 3)).ranked).toEqual(['big', 'tiny'])
+  })
+
+  it('interleaves only high-yield or due skills in cram mode, with past-paper drills', () => {
+    const skills: SkillRef[] = [
+      { id: 'big', state: s(1), weight: 6 },
+      { id: 'mid', state: s(2), weight: 3 },
+      { id: 'zero', state: s(0), weight: 2 },
+      { id: 'skip1', state: s(3), weight: 1 },
+      { id: 'skip2', state: s(3), weight: 1 },
+      { id: 'skip3', state: s(3), weight: 1 },
+    ]
+    const q = nextQuestion(skills, 'big', session({ mode: 'cram', sinceInterleave: INTERLEAVE_AFTER }))
+    expect(['mid', 'zero']).toContain(q.skillId)
+    expect(chooseKind(3, 'cram', 0, null)).toBe('fix-bug')
+  })
+
+  it('suggests cram mode when the exam is three days away or less', () => {
+    expect([3, 0, 4, -1].map((d) => suggestCram('exam', d))).toEqual([true, true, false, false])
+    expect(suggestCram('cram', 1)).toBe(false)
+    expect(suggestCram('course', null)).toBe(false)
   })
 })

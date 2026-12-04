@@ -114,9 +114,17 @@ function makeMarked(opts: RenderOptions): Marked {
   })
 }
 
+/** Blocks that take their direction from their own text (F-23: a Hebrew paragraph under an English heading). */
+const AUTO_DIR = new Set(['P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'TD', 'TH', 'UL', 'OL', 'DT', 'DD', 'FIGCAPTION'])
+
 let hooked = false
 function purifier() {
   if (!hooked) {
+    DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+      if (AUTO_DIR.has(node.tagName) && !node.hasAttribute('dir')) node.setAttribute('dir', 'auto')
+      // Code is always left to right, whatever the language around it.
+      if (node.tagName === 'PRE') node.setAttribute('dir', 'ltr')
+    })
     // External links open in a new tab; every other href is dropped (SPEC.md 4.4).
     DOMPurify.addHook('afterSanitizeAttributes', (node) => {
       if (node.tagName === 'A') {

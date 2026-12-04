@@ -67,9 +67,20 @@ export function UsageNote() {
   const { tutor } = useApp()
   const { calls } = useTutorState(tutor)
   return (
-    <span className="hidden whitespace-nowrap text-xs text-slate-500 md:inline" title="Every tutor answer uses your own Claude usage">
-      Tutor uses your Claude plan · {calls} {calls === 1 ? 'call' : 'calls'} this session
+    <span className="text-xs whitespace-nowrap text-slate-500" title="Every tutor answer uses your own Claude usage">
+      <span className="hidden lg:inline">Tutor uses your Claude plan · </span>
+      {calls} {calls === 1 ? 'call' : 'calls'}
+      <span className="hidden lg:inline"> this session</span>
     </span>
+  )
+}
+
+/** The top-bar link to the Review screen, with today's due count. */
+export function ReviewLink({ due }: { due: number | null }) {
+  return (
+    <a href="#review" className={`${button} whitespace-nowrap`} title="Subskills due for review today, across courses">
+      Review{due ? ` (${due})` : ''}
+    </a>
   )
 }
 

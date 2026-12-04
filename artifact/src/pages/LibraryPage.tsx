@@ -1,13 +1,15 @@
 // Adapted from frontend/src/pages/LibraryPage.tsx: courses come from the Platform
 // store, links are hash routes, and a PDF can be opened without saving (A-02).
 import { useRef, useState, type FormEvent } from 'react'
-import { button, input, LoadError, Page, primaryButton, TopBar, UsageNote } from '../components/Layout.tsx'
+import { Bar } from '../components/Bar.tsx'
+import { button, input, LoadError, Page, primaryButton, ReviewLink, TopBar, UsageNote } from '../components/Layout.tsx'
 import { useApp } from '../lib/appContext.ts'
 import { errorText, useLoad } from '../lib/load.ts'
-import { examCountdown, plural, relativeTime } from '../lib/format.ts'
+import { examCountdown, localDate, plural, relativeTime } from '../lib/format.ts'
 import { MODES, newId, type Course, type Mode } from '../lib/model.ts'
 import { setLocalPdf } from '../lib/localPdf.ts'
 import { navigate, routeHash } from '../lib/router.ts'
+import { isDue, overall } from '../tutor/engine.ts'
 
 function NewCourseForm({ onCreated }: { onCreated: (c: Course) => void }) {
   const { repo } = useApp()
@@ -42,10 +44,10 @@ function NewCourseForm({ onCreated }: { onCreated: (c: Course) => void }) {
 
   return (
     <form onSubmit={submit} className="flex flex-wrap items-end gap-3" aria-label="New course">
-      <label className="flex flex-col gap-1 text-sm">
+      <label className="flex w-full flex-col gap-1 text-sm sm:w-auto">
         Course name
         <input
-          className={`${input} w-64`}
+          className={`${input} w-full sm:w-64`}
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Operating Systems"
@@ -79,6 +81,10 @@ interface CourseSummary {
   course: Course
   docCount: number
   pageCount: number
+  skillCount: number
+  /** Overall %, or null before a skill map exists. */
+  overall: number | null
+  due: number
 }
 
 function CourseCard({ summary }: { summary: CourseSummary }) {
@@ -100,6 +106,17 @@ function CourseCard({ summary }: { summary: CourseSummary }) {
       <p className="text-sm text-slate-600 dark:text-slate-400">
         {plural(summary.docCount, 'document')} · {plural(summary.pageCount, 'page')}
       </p>
+      {summary.overall !== null ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm">
+          <Bar level={(summary.overall / 100) * 5} />
+          <span className="text-slate-600 dark:text-slate-300">{summary.overall}%</span>
+          {summary.due > 0 && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">{summary.due} due today</span>
+          )}
+        </p>
+      ) : (
+        <p className="text-xs text-slate-500">{summary.docCount ? 'No skill map yet' : 'Add a lecture to start'}</p>
+      )}
       <div className="mt-auto flex items-center justify-between text-sm text-slate-500">
         <span>Last studied {relativeTime(course.lastOpenedAt)}</span>
         {countdown && <span className="font-medium text-indigo-600 dark:text-indigo-400">{countdown}</span>}
@@ -146,20 +163,33 @@ export default function LibraryPage() {
   const courses = useLoad('library', async (): Promise<CourseSummary[]> => {
     if (!canSave) return []
     const [cs, docs] = await Promise.all([repo.listCourses(), repo.listDocs()])
-    return cs.map((course) => {
-      const mine = docs.filter((d) => d.courseId === course.id)
-      return { course, docCount: mine.length, pageCount: mine.reduce((n, d) => n + d.pageCount, 0) }
-    })
+    const today = localDate()
+    return Promise.all(
+      cs.map(async (course) => {
+        const mine = docs.filter((d) => d.courseId === course.id)
+        const skills = await repo.listSkills(course.id).catch(() => [])
+        return {
+          course,
+          docCount: mine.length,
+          pageCount: mine.reduce((n, d) => n + d.pageCount, 0),
+          skillCount: skills.length,
+          overall: skills.length ? overall(skills.map((s) => s.level)) : null,
+          due: skills.filter((s) => isDue(s.review, today)).length,
+        }
+      }),
+    )
   })
+  const due = courses.data ? courses.data.reduce((n, s) => n + s.due, 0) : null
 
   return (
     <Page>
       <TopBar>
-        <span className="ms-auto">
+        <span className="ms-auto flex items-center gap-3">
           <UsageNote />
+          {canSave && <ReviewLink due={due} />}
         </span>
       </TopBar>
-      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-8">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
           <OpenWithoutSaving />
@@ -174,7 +204,14 @@ export default function LibraryPage() {
         {courses.error && <LoadError message={courses.error} onRetry={courses.reload} />}
         {courses.loading && !courses.data && <p className="text-slate-500">Loading your courses…</p>}
         {canSave && courses.data && courses.data.length === 0 && (
-          <p className="text-slate-500">No courses yet. Create one, then drop your lecture files into it.</p>
+          <div className="rounded-xl border border-dashed border-slate-300 p-6 text-slate-600 dark:border-slate-700 dark:text-slate-300">
+            <p className="font-medium">No courses yet.</p>
+            <ol className="mt-2 list-decimal space-y-1 ps-5 text-sm">
+              <li>Create a course above (pick exam mode and a date if you have an exam).</li>
+              <li>Drop your lecture files into it: PDF, PowerPoint, Word or text.</li>
+              <li>Open a lecture, build its skill map, then explain and check yourself.</li>
+            </ol>
+          </div>
         )}
         {courses.data && courses.data.length > 0 && (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="course-grid">

@@ -289,6 +289,47 @@ on the same page. This was the last A1 "Done when" item.
 - **4 December 2026, claude.ai:** the user ran a check session in the published
   artifact (`f8839d9`) and confirmed it works.
 
+## Decisions taken while building A4
+
+- **D-41 Review hands off to the reader.** A review question needs the subskill's
+  page text, and only an open PDF has it. "Review now" (Review screen or course
+  page) opens the skill's first page with the Check tab on that subskill and asks
+  its question. The hash can't carry this (SPEC.md 4.4), so a one-shot intent in
+  memory does (`lib/intent.ts`). The click is the user's action for that call.
+- **D-42 A due focus skill gets its review question first,** at its current level,
+  before any question toward the next level. The default focus is a skill due
+  today, then the first below the target.
+- **D-43 Cram mode** (skill: "Cram mode"). Target level 4. Skills are ranked by
+  (pages the skill covers + 2 × open misconceptions) × gap to level 4. The page
+  count stands in for "likely exam weight". The top half (at least 3) is kept;
+  the rest are marked "low yield" and left out of interleaving. Questions and
+  explanations are asked to be short and exam-style. The course page suggests
+  cram mode when the exam is 0–3 days away; the user switches.
+- **D-44 Misconceptions are revisited before they close** (F-16). A question on a
+  skill with open misconceptions revisits the oldest one; a correct answer
+  closes it ("Misconception cleared"). "Got it" still closes one by hand.
+- **D-45 The session-end summary is plain text** in the skill's skill-map format,
+  with a RESUME block (F-26 format) to paste into a Claude chat. "Copy" tries the
+  clipboard API, then the older copy command, then selects the text and asks for
+  Ctrl+C, because the artifact frame may block the clipboard.
+- **D-46 Phone layout.** Under 900 px the reader shows one pane at a time
+  (Contents / Page / Tutor). Hidden panes stay mounted, so the tutor keeps its
+  state and the page keeps its size. Choosing an outline item, search hit or
+  citation shows the page. Zoom buttons and the Sidebar/Tutor toggles are hidden
+  there; the usage note shortens to "N calls".
+- **D-47 Right-to-left text** (F-23). Every block of a tutor answer gets
+  `dir="auto"`, so a Hebrew paragraph under an English heading reads right to
+  left. Code blocks are always left to right; inline code, math and page
+  citations are isolated. The course page has a tutor language setting (Follow
+  me / English / Hebrew).
+- **Checked in the dev mock (4 December 2026):** a subskill due today showed on
+  the library card and as "Review (1)". Review now opened its page with a review
+  question; a correct answer moved it to "in 3 days". A correct answer on Process
+  states closed its oldest misconception. The summary text was right. An exam 2
+  days away suggested cram mode, which reordered the skill map. At 375 px the
+  reader, Review, library and course pages worked, and Practise opened the Tutor
+  tab with a question.
+
 ## Still open
 
 - Streaming and time to first text for a long `default`-tier answer with a page
@@ -296,3 +337,5 @@ on the same page. This was the last A1 "Done when" item.
 - A2 "Done when": on a real lecture PDF with a diagram, a chart, a table, a
   formula and a code screenshot (kept out of git), every figure gets a full
   explanation in the published artifact.
+- A4 "Done when": the whole loop works on desktop and phone in the published
+  artifact (Claude app or mobile browser).

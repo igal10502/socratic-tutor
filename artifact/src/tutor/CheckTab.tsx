@@ -1,11 +1,13 @@
 // The Check tab (F-07 to F-11, F-16): one question at a time, the hint ladder,
 // grading with feedback, level changes as the engine decides them, and the open
 // misconceptions for the focus subskill. The answer is never shown with the question.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Bar } from '../components/Bar.tsx'
 import { button, primaryButton } from '../components/Layout.tsx'
 import { Markdown } from '../components/Markdown.tsx'
+import { localDate } from '../lib/format.ts'
 import { DRILL_HELP, type ExplainTarget } from './calls.ts'
-import { Bar } from './SkillPanel.tsx'
+import { isDue } from './engine.ts'
 import type { Check } from './useCheck.ts'
 import type { Failure } from './useStudy.ts'
 
@@ -61,6 +63,12 @@ export function CheckTab({ check, onCite, pageHref, onExplainMissed }: Props) {
   const planned = check.plan ? check.skills.find((s) => s.slug === check.plan!.skillId) : null
   const open = check.mistakes.filter((m) => m.open && m.skillSlug === focus.slug)
   const busy = check.phase === 'loading' || check.phase === 'grading'
+  const today = localDate()
+  const cram = check.cram
+  // Cram mode lists the high-yield skills first, in rank order.
+  const ordered = cram
+    ? [...cram.ranked.map((id) => check.skills.find((s) => s.slug === id)!), ...check.skills.filter((s) => !cram.ranked.includes(s.slug))]
+    : check.skills
 
   return (
     <div className="flex flex-col gap-4 text-sm">
@@ -73,10 +81,12 @@ export function CheckTab({ check, onCite, pageHref, onExplainMissed }: Props) {
             disabled={busy}
             onChange={(e) => check.setFocus(e.target.value)}
           >
-            {check.skills.map((s) => (
+            {ordered.map((s) => (
               <option key={s.slug} value={s.slug}>
                 {s.level >= check.target ? '✓ ' : ''}
                 {s.name} ({s.level}/5)
+                {isDue(s.review, today) ? ' · review due' : ''}
+                {cram?.skipped.includes(s.slug) ? ' · low yield' : ''}
               </option>
             ))}
           </select>
@@ -88,14 +98,19 @@ export function CheckTab({ check, onCite, pageHref, onExplainMissed }: Props) {
             {focus.level < 5 && focus.level + 1 <= 5 && ` · ${focus.streak} of 2 toward ${focus.level + 1}`}
           </span>
         </div>
+        {cram && (
+          <p className="text-xs text-amber-800 dark:text-amber-300">
+            Cram mode: high-yield subskills first (exam weight × gap to level 4), short exam-style questions.
+          </p>
+        )}
       </div>
 
       {check.phase === 'idle' && (
         <div className="flex flex-col gap-2">
-          <button type="button" className={primaryButton} onClick={check.next}>
-            {check.result ? 'Next question' : 'Ask me a question'}
+          <button type="button" className={primaryButton} onClick={() => check.next()}>
+            {check.result ? 'Next question' : isDue(focus.review, today) ? 'Start review' : 'Ask me a question'}
           </button>
-          {check.error && <ErrorLine f={check.error} onRetry={check.next} />}
+          {check.error && <ErrorLine f={check.error} onRetry={() => check.next()} />}
         </div>
       )}
       {check.phase === 'loading' && <Waiting label="Writing a question…" onStop={check.stop} />}
@@ -219,6 +234,13 @@ export function CheckTab({ check, onCite, pageHref, onExplainMissed }: Props) {
         </section>
       )}
 
+      {check.summary && <SessionSummary text={check.summary} onClose={check.closeSummary} />}
+      {!check.summary && check.stats.answered > 0 && !busy && (
+        <button type="button" className={`${button} self-start`} onClick={check.endSession} title="Show the skill map, what changed and what is due, ready to copy">
+          End session · {check.stats.answered} answered
+        </button>
+      )}
+
       {open.length > 0 && (
         <section aria-label="Open misconceptions" className="border-t border-slate-200 pt-3 dark:border-slate-800">
           <h3 className="mb-2 text-xs font-semibold text-slate-500 uppercase">Open misconceptions · {focus.name}</h3>
@@ -261,6 +283,57 @@ function Verdict({ result, target }: { result: NonNullable<Check['result']>; tar
       <p className="font-semibold">{label}</p>
       {change && <p className="text-xs">{change}</p>}
       {result.misconception && <p className="text-xs">Logged misconception: {result.misconception}</p>}
+      {result.cleared && <p className="text-xs">Misconception cleared: {result.cleared}</p>}
     </div>
+  )
+}
+
+/** Session-end summary (skill: "Session end"): plain text the user can copy. */
+function SessionSummary({ text, onClose }: { text: string; onClose: () => void }) {
+  const [copied, setCopied] = useState<'no' | 'yes' | 'select'>('no')
+  const areaRef = useRef<HTMLTextAreaElement>(null)
+  const copy = async () => {
+    const area = areaRef.current
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied('yes')
+    } catch {
+      // The clipboard API can be blocked inside the artifact frame: select the text
+      // and try the older copy command, else ask for Ctrl+C.
+      area?.focus()
+      area?.select()
+      let ok = false
+      try {
+        ok = document.execCommand('copy')
+      } catch {
+        ok = false
+      }
+      setCopied(ok ? 'yes' : 'select')
+    }
+  }
+  return (
+    <section aria-label="Session summary" className="flex flex-col gap-2 rounded-lg border border-indigo-200 p-3 dark:border-indigo-500/30">
+      <h3 className="font-semibold">Session summary</h3>
+      <p className="text-xs text-slate-500">Paste the RESUME block into a Claude chat to carry on there.</p>
+      <textarea
+        ref={areaRef}
+        readOnly
+        dir="auto"
+        aria-label="Session summary text"
+        className="h-72 w-full resize-y rounded-md border border-slate-300 bg-slate-50 p-2 font-mono text-[12px] leading-snug whitespace-pre dark:border-slate-700 dark:bg-slate-950"
+        value={text}
+        onFocus={(e) => e.currentTarget.select()}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={primaryButton} onClick={() => void copy()}>
+          Copy summary
+        </button>
+        <button type="button" className={button} onClick={onClose}>
+          Close
+        </button>
+        {copied === 'yes' && <span className="text-xs text-emerald-700 dark:text-emerald-400">Copied</span>}
+        {copied === 'select' && <span className="text-xs text-slate-500">Selected: press Ctrl+C (or ⌘C) to copy</span>}
+      </div>
+    </section>
   )
 }

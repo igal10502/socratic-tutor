@@ -2,6 +2,7 @@
 // map from this PDF is call (b), on a click; the result is merged into the course
 // map and stored. Levels come only from code (A3); here they show as 10-cell bars.
 import { useRef, useState } from 'react'
+import { Bar } from '../components/Bar.tsx'
 import { useConfirm } from '../components/useConfirm.tsx'
 import { button, input, primaryButton } from '../components/Layout.tsx'
 import { useApp } from '../lib/appContext.ts'
@@ -11,16 +12,6 @@ import { PROMPT_VERSION, skillMapCall, validateSkillMap } from './calls.ts'
 import { useTutorState } from './client.ts'
 import { mergeSkills, overallPercent } from './skills.ts'
 import { courseContext, failure, type Failure, type StudyDoc as Study } from './useStudy.ts'
-
-export function Bar({ level }: { level: number }) {
-  const cells = Math.max(0, Math.min(10, Math.round(level * 2)))
-  return (
-    <span className="font-mono text-xs tracking-tighter text-indigo-600 dark:text-indigo-400" aria-label={`Level ${level} of 5`}>
-      {'█'.repeat(cells)}
-      <span className="text-slate-300 dark:text-slate-600">{'░'.repeat(10 - cells)}</span>
-    </span>
-  )
-}
 
 interface Props {
   study: Study

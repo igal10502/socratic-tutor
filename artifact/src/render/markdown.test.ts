@@ -59,3 +59,14 @@ describe('renderMarkdown', () => {
     expect(d.querySelector('code')?.textContent).toBe('<script>x</script>')
   })
 })
+
+describe('right-to-left text (F-23)', () => {
+  it('lets each block take its own direction and keeps code left to right', () => {
+    const html = renderMarkdown('## Round robin\n\nכל תהליך רץ עד $q$ מילישניות. [p.2]\n\n- ראשון\n- second\n\n```python\nx = 1\n```')
+    expect(html).toContain('<h2 dir="auto">Round robin</h2>')
+    expect(html).toMatch(/<p dir="auto">כל תהליך/)
+    expect(html).toContain('<ul dir="auto">')
+    expect(html).toContain('<li dir="auto">ראשון</li>')
+    expect(html).toMatch(/<pre dir="ltr">/)
+  })
+})

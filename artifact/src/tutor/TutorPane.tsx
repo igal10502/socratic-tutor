@@ -62,7 +62,8 @@ function Thinking({ label, onStop }: { label: string; onStop: () => void }) {
 
 interface Props {
   /** Width in px (set by the divider). */
-  width: number
+  /** Pixels, or null to fill the space (the phone layout). */
+  width: number | null
   page: number
   tab: TutorTab
   onTab: (t: TutorTab) => void
@@ -83,7 +84,11 @@ export function TutorPane(p: Props) {
   const t = useTutorState(tutor)
 
   return (
-    <aside aria-label="Tutor" style={{ width: p.width }} className="flex shrink-0 flex-col border-s border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <aside
+      aria-label="Tutor"
+      style={p.width === null ? undefined : { width: p.width }}
+      className={`flex flex-col bg-white dark:bg-slate-900 ${p.width === null ? 'min-w-0 flex-1' : 'shrink-0 border-s border-slate-200 dark:border-slate-800'}`}
+    >
       <div role="tablist" className="flex border-b border-slate-200 text-sm dark:border-slate-800">
         {(['explain', 'ask', 'check'] as const).map((k) => (
           <button

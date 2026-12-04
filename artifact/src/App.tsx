@@ -5,6 +5,7 @@ import { AppProvider } from './lib/app.tsx'
 import { useRoute } from './lib/router.ts'
 import CoursePage from './pages/CoursePage.tsx'
 import LibraryPage from './pages/LibraryPage.tsx'
+import ReviewPage from './pages/ReviewPage.tsx'
 import type { DevPlatform } from './platform/devPlatform.ts'
 import type { Platform } from './platform/types.ts'
 
@@ -38,7 +39,7 @@ function Routes() {
     case 'read':
       return <LocalReader page={route.page} />
     case 'review':
-      return <Placeholder text="Review arrives in a later phase." />
+      return <ReviewPage />
     case 'notfound':
       return <Placeholder text="There is nothing at this address." />
   }

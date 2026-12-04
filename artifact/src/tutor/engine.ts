@@ -64,9 +64,17 @@ export function emptySkill(): SkillState {
   return { level: 0, streak: 0, adversarialInStreak: false, failsByKind: {}, review: null }
 }
 
-/** Target level to move on: 3 by default, 4 in exam and interview modes. */
+/** Target level to move on: 3 by default, 4 in exam, interview and cram modes. */
 export function targetFor(mode: Mode): number {
-  return mode === 'exam' || mode === 'interview' ? 4 : 3
+  return mode === 'exam' || mode === 'interview' || mode === 'cram' ? 4 : 3
+}
+
+/** Days before the exam when cram mode is suggested (skill: "Cram mode": "within a few days"). */
+export const CRAM_DAYS = 3
+
+/** Suggest cram mode when the exam is 0 to CRAM_DAYS days away and the course isn't in it yet. */
+export function suggestCram(mode: Mode, daysLeft: number | null): boolean {
+  return mode !== 'cram' && daysLeft !== null && daysLeft >= 0 && daysLeft <= CRAM_DAYS
 }
 
 /** Overall = mean level ÷ 5, as a whole percentage. */
@@ -167,6 +175,8 @@ const MODE_FAVOURS: Partial<Record<Mode, string[]>> = {
   exam: ['define', 'trace', 'state-table', 'loop-invariant', 'big-o'],
   interview: ['write-from-spec', 'big-o', 'edge-cases', 'compare-designs'],
   lab: ['fix-bug', 'subtle-bug', 'breaking-input', 'tests-first'],
+  // Cram: the standard past-paper question types.
+  cram: ['define', 'trace', 'state-table', 'fix-bug', 'big-o', 'edge-cases'],
 }
 
 /** Level-5 drills are adversarial (subtle bug, breaking input, defended trade-off, proof). */
@@ -190,6 +200,31 @@ export function chooseKind(targetLevel: number, mode: Mode, asked: number, lastK
 export interface SkillRef {
   id: string
   state: SkillState
+  /** Likely exam weight (the app uses the number of pages the skill covers). Default 1. */
+  weight?: number
+  /** Open misconceptions on this skill (cram favours them). Default 0. */
+  openMistakes?: number
+}
+
+// ---------- cram ----------
+
+/** Cram score: (likely exam weight + open misconceptions) × gap to level 4. 0 = nothing to gain. */
+export function cramScore(k: SkillRef): number {
+  const gap = Math.max(0, 4 - k.state.level)
+  return (Math.max(1, k.weight ?? 1) + 2 * (k.openMistakes ?? 0)) * gap
+}
+
+/**
+ * Cram mode (skill: "Cram mode"): rank skills by exam weight × gap to level 4 and
+ * keep the highest-yield ones (at least 3, at most half rounded up when there are
+ * more). The rest are skipped. Ties keep map order.
+ */
+export function cramPlan(skills: SkillRef[]): { ranked: string[]; skipped: string[] } {
+  const scored = skills.map((k, i) => ({ id: k.id, score: cramScore(k), i })).filter((x) => x.score > 0)
+  scored.sort((a, b) => b.score - a.score || a.i - b.i)
+  const keep = Math.min(scored.length, Math.max(3, Math.ceil(skills.length / 2)))
+  const ranked = scored.slice(0, keep).map((x) => x.id)
+  return { ranked, skipped: skills.map((k) => k.id).filter((id) => !ranked.includes(id)) }
 }
 
 export interface SessionInfo {
@@ -225,7 +260,15 @@ export const INTERLEAVE_AFTER = 4
  */
 export function nextQuestion(skills: SkillRef[], focusId: string, s: SessionInfo): QuestionPlan {
   const focus = skills.find((k) => k.id === focusId) ?? skills[0]
-  const others = skills.filter((k) => k.id !== focus.id)
+  // A focus skill that is due for review gets its review question first.
+  if (isDue(focus.state.review, s.today)) {
+    const target = Math.max(1, focus.state.level)
+    const kind = chooseKind(target, s.mode, s.asked, s.lastKind)
+    return { skillId: focus.id, targetLevel: target, kind, adversarial: isAdversarial(kind), isReview: true }
+  }
+  // In cram mode, interleaving stays among the high-yield skills (and due reviews).
+  const pool = s.mode === 'cram' ? cramPool(skills, s.today) : skills
+  const others = pool.filter((k) => k.id !== focus.id)
   const due = others.filter((k) => isDue(k.state.review, s.today))
   const interleave = others.length > 0 && (s.sinceInterleave >= INTERLEAVE_AFTER || (due.length > 0 && s.sinceInterleave >= 1))
   if (interleave) {
@@ -241,8 +284,24 @@ export function nextQuestion(skills: SkillRef[], focusId: string, s: SessionInfo
   return { skillId: focus.id, targetLevel: target, kind, adversarial: isAdversarial(kind), isReview: false }
 }
 
-/** Default focus: the first skill in map order (foundations first) below the target. */
-export function defaultFocus(skills: SkillRef[], mode: Mode): string | null {
+function cramPool(skills: SkillRef[], today: string): SkillRef[] {
+  const { ranked } = cramPlan(skills)
+  return skills.filter((k) => ranked.includes(k.id) || isDue(k.state.review, today))
+}
+
+/**
+ * Default focus: a skill due for review today, else the first skill in map order
+ * (foundations first) below the target. In cram mode: the highest-yield skill.
+ */
+export function defaultFocus(skills: SkillRef[], mode: Mode, today?: string): string | null {
+  if (today) {
+    const due = skills.find((k) => isDue(k.state.review, today))
+    if (due) return due.id
+  }
+  if (mode === 'cram') {
+    const top = cramPlan(skills).ranked[0]
+    if (top) return top
+  }
   const target = targetFor(mode)
   return (skills.find((k) => k.state.level < target) ?? skills[0])?.id ?? null
 }

@@ -92,6 +92,27 @@ writes questions and grades answers):
 - `src/tutor/engine.vectors.json` holds the rules as test vectors; `npm test`
   runs them.
 
+Added in phase A4:
+
+- **Review** (`#review`, or **Review (N)** in the top bar): today's due subskills
+  across courses, what comes up this week, and open misconceptions. **Review
+  now** opens the subskill's pages with its review question; **Revisit** asks a
+  fresh question on a misconception, and a correct answer closes it.
+- **Library and course pages:** each course card shows overall % and how many
+  subskills are due. The course page lists the skill map with levels, review
+  dates and a **Practise** button, and has a **Tutor language** setting.
+- **Cram mode:** when the exam is 3 days away or less, the course page offers it.
+  It puts the highest-yield subskills first and keeps explanations and questions
+  short.
+- **End session** (Check tab): the skill map, what changed, open misconceptions,
+  what is due and a RESUME block, ready to copy.
+- **Phone:** under 900 px the reader shows Contents, Page and Tutor as tabs.
+- **Hebrew:** tutor answers lay out right to left paragraph by paragraph; code
+  stays left to right.
+- To try review in the dev mock without waiting a day, raise a subskill to level
+  3 in the Check tab, then come back tomorrow, or change its `review.due` in the
+  `studydesk-dev-store` IndexedDB (browser dev tools) to today's date.
+
 ## Scripts
 
 | Command | What it does |

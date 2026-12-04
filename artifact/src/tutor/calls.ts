@@ -12,7 +12,7 @@ export const PROMPT_VERSION = {
   skillMap: 'skills-1',
   explain: 'explain-1',
   chat: 'chat-1',
-  question: 'question-1',
+  question: 'question-2',
   grade: 'grade-1',
 } as const
 
@@ -325,6 +325,8 @@ export function explainCall(
     ].join('\n')
   }
   if (opts.deeper) request += '\nGo deeper: internals, proofs and edge cases, beyond the first explanation.'
+  else if (course.mode === 'cram' && target.kind !== 'missed')
+    request += '\nCram mode (the exam is close): keep it condensed: the core idea, one worked example, and the pitfalls that cost points.'
   return {
     input: turns(instructionsTurn(course), pageContextText(page), request.replace(/\n{2,}/g, '\n')),
     tier: opts.deeper ? 'complex' : 'default',
@@ -396,6 +398,8 @@ export interface QuestionRequest {
   asked: string[]
   /** Open misconceptions on this skill (a question may probe one). */
   misconceptions: string[]
+  /** A logged misconception this question revisits (F-16): a correct answer closes it. */
+  revisit?: string | null
 }
 
 export interface CheckQuestion {
@@ -416,7 +420,12 @@ export function questionCall(course: CourseContext, r: QuestionRequest): CallSpe
     r.isReview ? 'This is an interleaved review question on an earlier subskill.' : '',
     'Test understanding, not memory: change the values, names or scenario from the material. Never include the answer in the question.',
     r.asked.length ? `Don't repeat these earlier questions:\n${r.asked.map((q) => `- ${clip(q, 200).replace(/\n/g, ' ')}`).join('\n')}` : '',
-    r.misconceptions.length ? `Open misconceptions to probe if it fits: ${r.misconceptions.map((m) => `"${m}"`).join(', ')}.` : '',
+    r.revisit
+      ? `This question revisits a misconception the user had: "${r.revisit}". Ask a fresh question that would expose it if they still hold it.`
+      : r.misconceptions.length
+        ? `Open misconceptions to probe if it fits: ${r.misconceptions.map((m) => `"${m}"`).join(', ')}.`
+        : '',
+    course.mode === 'cram' ? 'Cram mode: a short, rapid-fire question in the style of a past exam paper.' : '',
     'Reply with only this JSON:',
     '{"question": "<markdown; include only the code or visual the question needs>",',
     ' "expected": "<the model answer, markdown>",',

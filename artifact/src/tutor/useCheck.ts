@@ -8,7 +8,8 @@ import { timeId, type Course, type Mistake, type Skill, type StudyDoc as DocReco
 import { pageText } from '../pdf/render.ts'
 import type { PlatformError } from '../platform/types.ts'
 import { gradeCall, questionCall, validateGrade, validateQuestion, type CheckQuestion } from './calls.ts'
-import { applyGrade, defaultFocus, isAdversarial, nextQuestion, targetFor, type Change, type HintRung, type QuestionPlan, type SkillRef, type SkillState } from './engine.ts'
+import { applyGrade, cramPlan, defaultFocus, isAdversarial, nextQuestion, targetFor, type Change, type HintRung, type QuestionPlan, type SkillRef, type SkillState } from './engine.ts'
+import { sessionSummary } from './summary.ts'
 import { courseContext, failure, type Failure, type StudyDoc } from './useStudy.ts'
 
 export type CheckPhase = 'idle' | 'loading' | 'question' | 'grading' | 'result'
@@ -20,6 +21,16 @@ export interface CheckResult {
   levelBefore: number
   levelAfter: number
   misconception: string | null
+  /** A revisited misconception this correct answer closed (F-16). */
+  cleared: string | null
+}
+
+export interface SessionStats {
+  answered: number
+  correct: number
+  partial: number
+  /** Level of each skill (by slug) when this session first asked about it. */
+  startLevels: Record<string, number>
 }
 
 export interface Check {
@@ -38,7 +49,16 @@ export interface Check {
   answer: string
   error: Failure | null
   mistakes: Mistake[]
-  next(): void
+  /** Cram mode: high-yield skills in order, and the ones skipped. */
+  cram: { ranked: string[]; skipped: string[] } | null
+  stats: SessionStats
+  /** The copyable session-end summary, while it is shown. */
+  summary: string | null
+  endSession(): void
+  closeSummary(): void
+  /** Focus a skill and ask its next question (one click, e.g. from the Review screen). */
+  start(slug: string): void
+  next(focusOverride?: string): void
   hint(): void
   reveal(): void
   skip(): void
@@ -75,6 +95,10 @@ export function useCheck(
   const [answer, setAnswer] = useState('')
   const [error, setError] = useState<Failure | null>(null)
   const [mistakes, setMistakes] = useState<Mistake[]>([])
+  const [stats, setStats] = useState<SessionStats>({ answered: 0, correct: 0, partial: 0, startLevels: {} })
+  const [summary, setSummary] = useState<string | null>(null)
+  /** The misconception the current question revisits. */
+  const revisit = useRef<Mistake | null>(null)
   const session = useRef({
     sinceInterleave: 0,
     asked: 0,
@@ -100,17 +124,20 @@ export function useCheck(
   }, [courseId, repo])
 
   const mode = course?.mode ?? 'course'
-  const refs: SkillRef[] = skills.map((s) => ({ id: s.slug, state: toState(s) }))
-  const effectiveFocus = focus && skills.some((s) => s.slug === focus) ? focus : defaultFocus(refs, mode)
+  const openBySkill = (slug: string) => mistakes.filter((m) => m.open && m.skillSlug === slug)
+  const refs: SkillRef[] = skills.map((s) => ({ id: s.slug, state: toState(s), weight: s.pages.length, openMistakes: openBySkill(s.slug).length }))
+  const effectiveFocus = focus && skills.some((s) => s.slug === focus) ? focus : defaultFocus(refs, mode, localDate())
+  const cram = mode === 'cram' ? cramPlan(refs) : null
   const reason = !course || !doc ? 'Add this document to a course to practise with check questions.' : skills.length === 0 ? 'Build the skill map first (Skills tab): check questions are per subskill.' : null
 
-  const next = useCallback(() => {
-    if (reason || !effectiveFocus || !course || !doc) return
+  const next = useCallback((focusOverride?: string) => {
+    const focusId = focusOverride && skills.some((k) => k.slug === focusOverride) ? focusOverride : effectiveFocus
+    if (reason || !focusId || !course || !doc) return
     const c = new AbortController()
     ctl.current?.abort()
     ctl.current = c
     const s = session.current
-    const p = nextQuestion(refs, effectiveFocus, {
+    const p = nextQuestion(refs, focusId, {
       mode,
       today: localDate(),
       sinceInterleave: s.sinceInterleave,
@@ -125,6 +152,9 @@ export function useCheck(
     }
     s.retry = null
     const skill = skills.find((k) => k.slug === p.skillId)!
+    // Revisit the oldest open misconception on this skill (F-16).
+    revisit.current = [...mistakes].filter((m) => m.open && m.skillSlug === skill.slug).sort((a, b) => a.at - b.at)[0] ?? null
+    setSummary(null)
     setPlan(p)
     setQuestion(null)
     setResult(null)
@@ -149,6 +179,7 @@ export function useCheck(
           docName: doc.filename,
           asked: s.askedBySkill[skill.slug] ?? [],
           misconceptions: mistakes.filter((m) => m.open && m.skillSlug === skill.slug).map((m) => m.misconception),
+          revisit: revisit.current?.misconception ?? null,
         })
         const q = validateQuestion(await tutor.runJson(spec, { signal: c.signal }))
         if (!q) throw { code: 'invalid_json', message: 'question reply had the wrong shape' } satisfies PlatformError
@@ -179,8 +210,23 @@ export function useCheck(
       s.lastKind = plan.kind
       s.sinceInterleave = plan.isReview ? 0 : s.sinceInterleave + 1
       s.retry = verdict === 'correct' ? null : { skill: skill.slug, kind: plan.kind }
-      setResult({ verdict, feedback, change: r.change, levelBefore: skill.level, levelAfter: r.state.level, misconception: r.misconception })
+      setStats((st) => ({
+        answered: st.answered + 1,
+        correct: st.correct + (verdict === 'correct' ? 1 : 0),
+        partial: st.partial + (verdict === 'partial' ? 1 : 0),
+        startLevels: skill.slug in st.startLevels ? st.startLevels : { ...st.startLevels, [skill.slug]: skill.level },
+      }))
+      // A correct answer to a question that revisited a misconception closes it.
+      const rv = revisit.current
+      const cleared = verdict === 'correct' && rv && rv.skillSlug === skill.slug && rv.open ? rv : null
+      revisit.current = null
+      setResult({ verdict, feedback, change: r.change, levelBefore: skill.level, levelAfter: r.state.level, misconception: r.misconception, cleared: cleared?.misconception ?? null })
       setPhase('result')
+      if (cleared) {
+        const closed = { ...cleared, open: false }
+        setMistakes((ms) => ms.map((x) => (x.id === closed.id ? closed : x)))
+        await repo.saveMistake(closed).catch(() => undefined)
+      }
       const at = Date.now()
       await repo.saveSkill(updated, nextSkills.indexOf(updated)).catch(() => undefined)
       await repo
@@ -271,6 +317,35 @@ export function useCheck(
     answer,
     error,
     mistakes,
+    cram,
+    stats,
+    summary,
+    endSession: () => {
+      if (!course) return
+      ctl.current?.abort()
+      const names = new Map(skills.map((k) => [k.slug, k.name]))
+      setSummary(
+        sessionSummary({
+          course: { name: course.name, mode, deadline: course.deadline },
+          skills: skills.map((k) => ({ slug: k.slug, name: k.name, level: k.level, review: k.review })),
+          startLevels: stats.startLevels,
+          answered: stats.answered,
+          correct: stats.correct,
+          partial: stats.partial,
+          openMistakes: mistakes.filter((m) => m.open).map((m) => ({ skill: names.get(m.skillSlug) ?? m.skillSlug, misconception: m.misconception })),
+          nextFocus: defaultFocus(refs, mode, localDate()),
+          today: localDate(),
+        }),
+      )
+      setPhase('idle')
+      setQuestion(null)
+      setPlan(null)
+    },
+    closeSummary: () => setSummary(null),
+    start: (slug) => {
+      setFocus(slug)
+      next(slug)
+    },
     next,
     hint: () => setHintRung((h) => (Math.min(3, h + 1) as HintRung)),
     reveal: () => {
