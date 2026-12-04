@@ -1,0 +1,68 @@
+# StudyDesk: Artifact Edition
+
+A version of StudyDesk that runs as a **Claude artifact**: a page hosted in your own
+Claude account. The tutor calls Claude through `claude.use("sample")` on your normal
+Claude plan. There is **no API key, no `.env`, no backend and no billing**. The spec is
+[`SPEC.md`](SPEC.md) (a copy of `ARTIFACT-EDITION-SPEC.md`, v0.3-artifact).
+
+Everything for this edition lives in this folder. The FastAPI + React app in
+`backend/` and `frontend/` is unchanged and keeps working on its own.
+
+## Run it locally (dev mock)
+
+```sh
+cd artifact
+npm ci
+npm run dev        # http://localhost:5174, uses the dev mock platform
+```
+
+Outside claude.ai there is no `window.claude`, so the app uses the **dev mock**
+(`src/platform/devPlatform.ts`): IndexedDB for storage and files, scripted tutor
+replies with fake latency and streaming, no network and no model. The dev panel on
+the page can switch capabilities off and make the next call fail with any error
+code.
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | App with the dev mock |
+| `npm test` | Vitest |
+| `npm run lint` | oxlint + `tsc -b` |
+| `npm run build` | App → `dist/` (publish this folder) |
+| `npm run build:check` | Platform check page → `dist-check/` |
+
+Builds fail if any file is over 16 MiB or the folder is over 30 MiB (the publish
+budget). The pdf.js worker is emitted as a `.js` file next to the page.
+
+## Layout
+
+```
+artifact/
+  SPEC.md                 the Artifact Edition spec
+  PLATFORM-NOTES.md       what the platform check found, and the decisions taken
+  capabilities.json       what the published page declares (documentation only)
+  check/                  platform check page (A-04)
+  src/
+    platform/             the ONLY code that touches window.claude
+      types.ts            Platform interface: ask, askJson, limits, store, files, userId
+      claudePlatform.ts   window.claude → Platform (sample, db, assets, user)
+      devPlatform.ts      local mock (A-03); fixtures in dev/fixtures/
+      errors.ts           error codes → UI action and one line of copy
+    tutor/skill.ts        the tutor prompt, read at build time from
+                          ../backend/prompts/socratic_tutor.md (one source of truth)
+    pdf/tinyPdf.ts        generates test PDFs in code (no PDFs in git)
+```
+
+## Publishing
+
+Claude Code builds and tests; it does not publish. Publishing is done from a Claude
+chat (SPEC.md section 11): build, publish the `dist/` (or `dist-check/`) folder as a
+multi-file artifact, then declare the capabilities in `capabilities.json`. Keep the
+artifact private.
+
+## Rules that keep this safe
+
+- No model SDK, no `api.anthropic.com`, no keys. The only path to Claude is `claude.use("sample")`.
+- Never commit PDFs or anything from `data/` (the repo is public). Tests generate PDFs in code.
+- Model output and stored text are never rendered as raw HTML.
