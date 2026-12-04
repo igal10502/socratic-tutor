@@ -450,7 +450,32 @@ on the same page. This was the last A1 "Done when" item.
 - **4 December 2026, claude.ai:** the user ran the published artifact
   (`aa783bc`) and confirmed A6 works.
 
+## A7: step-through tracers (user request, 4 December 2026)
+
+- **D-59 Steps are data, written once (F-24, F-37).** One call (default tier,
+  cached) turns a page, a selection or a figure into 2-40 steps: a label, the
+  explanation, the state after the step (what changed is marked), the code line
+  it runs, and for a figure the region of the figure it is about. The player in
+  the new **Steps** tab runs on that data with no further calls: Back, Next,
+  Start again.
+- **D-60 Predict before advancing.** Before some steps (never the first) the
+  user picks what happens next from 2-5 choices. The next step stays hidden
+  until they pick or choose "Just show me"; the answer is checked in the app,
+  with Claude's one-line reason, and the right predictions are counted. These
+  are practice: they don't change levels.
+- **D-61 Process figures (F-37).** "Steps" next to a diagram, chart, table, code
+  or formula in the Explain tab's figure list traces that figure: the crop is
+  shown and each step's part of it is outlined. Code shows line numbers with the
+  current line marked; the code block stays left to right in Hebrew pages.
+- **Checked in the dev mock (4 December 2026):** a page trace held step 2 behind
+  a prediction, showed "Not quite: it's A" with the reason for a wrong pick, then
+  marked line 3 and the changed rows. A figure trace from the figure list moved
+  its outline from the left half to the right part of the figure and scored the
+  prediction. Both worked at 375 px.
+
 ## Still open
 
-- Not built: P2 step-through tracers (F-24, F-37) and semantic search (F-25).
-  F-27 Docker and CI were dropped for this edition (SPEC.md 5).
+- A7 on claude.ai: one page trace and one figure trace.
+- Not built: semantic search (F-25; an artifact has no embeddings, so it would
+  be the word search plus one Claude call to rank pages by meaning). F-27 Docker
+  and CI were dropped for this edition (SPEC.md 5).

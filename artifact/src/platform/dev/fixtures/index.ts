@@ -103,6 +103,55 @@ export const JSON_FIXTURES: Record<string, JsonFixture> = {
     rubric: 'Order P1, P2, P3 for the first round; P2 finishes at 8 ms.',
     hints: ['Look at the arrival order on the slide.', 'Each process runs at most one quantum before going to the back of the queue.', 'With q = 2 and two jobs A(3), B(2): A 0-2, B 2-4 (done), A 4-5.'],
   },
+  // Step-through traces (F-24 code, F-37 a figure with a region per step).
+  trace: (input: string) =>
+    input.includes('the process shown in the')
+      ? {
+          title: 'The ready queue feeding the CPU (mock)',
+          code: '',
+          language: '',
+          steps: [
+            { label: 'Start', explain: 'Three processes wait in the **ready queue**. (mock)', state: [{ name: 'queue', value: 'P1, P2, P3' }, { name: 'CPU', value: 'idle' }], changed: [], line: null, region: [0, 0, 0.5, 1], question: null },
+            {
+              label: 'Dispatch',
+              explain: 'The dispatcher gives the CPU to the head of the queue. (mock)',
+              state: [{ name: 'queue', value: 'P2, P3' }, { name: 'CPU', value: 'P1' }],
+              changed: ['queue', 'CPU'],
+              line: null,
+              region: [0.4, 0, 0.6, 1],
+              question: { prompt: 'Who gets the CPU first?', choices: ['P1', 'P3', 'The shortest job'], answer: 0, why: 'Round robin serves the queue in arrival order.' },
+            },
+            { label: 'Quantum ends', explain: 'After q ms, P1 goes back to the end of the queue. (mock)', state: [{ name: 'queue', value: 'P2, P3, P1' }, { name: 'CPU', value: 'idle' }], changed: ['queue', 'CPU'], line: null, region: [0, 0, 1, 1], question: null },
+          ],
+        }
+      : {
+          title: 'Round robin, q = 2 (mock)',
+          code: 'queue = deque(jobs)\nwhile queue:\n    pid, left = queue.popleft()\n    run(pid, min(q, left))\n    if left > q:\n        queue.append((pid, left - q))',
+          language: 'python',
+          steps: [
+            { label: 't = 0', explain: 'The queue starts as A(3), B(2). (mock)', state: [{ name: 'queue', value: 'A(3), B(2)' }, { name: 't', value: '0' }], changed: ['queue'], line: 1, region: null, question: null },
+            {
+              label: 't = 0',
+              explain: 'A is taken from the front of the queue. (mock)',
+              state: [{ name: 'queue', value: 'B(2)' }, { name: 'pid, left', value: 'A, 3' }, { name: 't', value: '0' }],
+              changed: ['queue', 'pid, left'],
+              line: 3,
+              region: null,
+              question: { prompt: 'Which job runs first?', choices: ['A', 'B (it is shorter)'], answer: 0, why: 'Round robin takes the front of the queue, not the shortest job.' },
+            },
+            { label: 't = 2', explain: 'A runs for one quantum (2 ms). (mock)', state: [{ name: 'queue', value: 'B(2)' }, { name: 't', value: '2' }], changed: ['t'], line: 4, region: null, question: null },
+            {
+              label: 't = 2',
+              explain: 'A still needs 1 ms, so it goes to the back of the queue. (mock)',
+              state: [{ name: 'queue', value: 'B(2), A(1)' }, { name: 't', value: '2' }],
+              changed: ['queue'],
+              line: 6,
+              region: null,
+              question: { prompt: 'What is the queue now?', choices: ['A(1), B(2)', 'B(2), A(1)', 'B(2)'], answer: 1, why: 'A rejoins at the back, behind B.' },
+            },
+            { label: 't = 4', explain: 'B runs 2 ms and finishes. (mock)', state: [{ name: 'queue', value: 'A(1)' }, { name: 't', value: '4' }], changed: ['queue', 't'], line: 4, region: null, question: null },
+          ],
+        },
   // Final assessment (F-20): one question per numbered line of the plan.
   assessQuestions: (input: string) => {
     const skills = [...input.matchAll(/^\d+\. Subskill "([^"]+)"/gm)].map((m) => m[1])

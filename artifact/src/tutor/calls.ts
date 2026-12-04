@@ -15,6 +15,7 @@ export const PROMPT_VERSION = {
   question: 'question-2',
   grade: 'grade-1',
   assess: 'assess-1',
+  trace: 'trace-1',
   aids: 'aids-1',
 } as const
 
@@ -527,6 +528,33 @@ export function validateGrade(v: unknown): GradeReply | null {
   if (!feedback) return null
   const misconception = verdict === 'wrong' ? str(o.misconception, 160) || null : null
   return { verdict, misconception, feedback }
+}
+
+// ---------- step-through tracers (F-24, F-37) ----------
+
+export type TraceTarget = { kind: 'page' } | { kind: 'selection'; text: string } | { kind: 'figure'; figure: Figure }
+
+export function traceCall(course: CourseContext, page: PageContext, target: TraceTarget, withImages: boolean): CallSpec {
+  const what =
+    target.kind === 'figure'
+      ? `the process shown in the ${target.figure.kind} ${target.figure.id}${target.figure.caption ? ` ("${target.figure.caption}")` : ''} on page ${page.page}`
+      : target.kind === 'selection'
+        ? `this passage from page ${page.page}:\n"""\n${clip(target.text, SELECTION_CHARS)}\n"""`
+        : `the main algorithm or process on page ${page.page}`
+  const request = [
+    `Make an interactive step-through trace of ${what}.`,
+    'Use the course notation and the concrete values from the material; if there are none, pick a small example. 6 to 15 steps, one action each.',
+    'If it is code or pseudocode, put it in "code" (at most 30 lines) and give each step the 1-based "line" it runs; otherwise "code" is "" and "line" is null.',
+    '"state" is what to show after the step (variables, the queue, the stack, the table…, at most 8 entries), and "changed" lists the names that changed.',
+    target.kind === 'figure'
+      ? '"region" is the part of the figure this step is about, as fractions [x, y, w, h] of the second attached image (the cropped figure), top-left origin.'
+      : '"region" is null.',
+    'Before about every second or third step (never the first), add a "question" asking the user to predict that step: 3 or 4 short choices, the index of the right one, and why.',
+    'Reply with only this JSON:',
+    '{"title": "...", "code": "...", "language": "python|c|java|pseudo|…", "steps": [{"label": "t = 0", "explain": "<markdown>", "state": [{"name": "...", "value": "..."}], "changed": ["..."], "line": 3, "region": [0.1, 0.2, 0.3, 0.2], "question": {"prompt": "...", "choices": ["...", "..."], "answer": 0, "why": "..."}}]}',
+  ].join('\n')
+  const images: CallSpec['images'] = !withImages ? 'none' : target.kind === 'figure' ? 'page+crop' : 'page'
+  return { input: turns(instructionsTurn(course), pageContextText(page), request), tier: 'default', cache: true, images, fixture: 'trace' }
 }
 
 // ---------- draw the question (F-19 "draw") ----------

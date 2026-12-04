@@ -148,6 +148,14 @@ Added in phase A6:
 - **Continue from a Claude chat** (course page): paste a RESUME block to bring
   its levels, review dates and misconceptions into the course.
 
+Added in phase A7:
+
+- **Steps tab:** step through the algorithm on a page, a selected piece of code
+  or a figure (Steps next to it in the Explain tab's figure list), one action at
+  a time: the current code line, the state with what changed, the figure part
+  outlined, and a prediction to make before some steps. One call writes the
+  steps; stepping is free.
+
 ## Scripts
 
 | Command | What it does |

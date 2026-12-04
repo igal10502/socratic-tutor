@@ -39,6 +39,7 @@ import { SkillPanel } from '../tutor/SkillPanel.tsx'
 import { TutorPane, type TutorTab } from '../tutor/TutorPane.tsx'
 import { useChat, useExplain, useVision, type StudyDoc as Study } from '../tutor/useStudy.ts'
 import { useCheck } from '../tutor/useCheck.ts'
+import { useTrace } from '../tutor/useTrace.ts'
 import type { ExplainTarget } from '../tutor/calls.ts'
 import { OpenWithoutSaving } from './LibraryPage.tsx'
 
@@ -497,6 +498,7 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
   const explain = useExplain(study, vision, page)
   const chat = useChat(study, vision, page)
   const check = useCheck(study, saved?.course ?? null, saved?.doc ?? null, skills, setSkills, page)
+  const trace = useTrace(study, vision, page)
 
   const goClamped = useCallback((p: number) => go(clamp(p, 1, pageCount)), [go, pageCount])
   /** From the outline, search, skills or a citation: on a phone, also show the page. */
@@ -865,6 +867,7 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
             pageHref={src.hrefFor}
             onShowFigures={() => setShowFigures(true)}
             check={check}
+            trace={trace}
             onExplainMissed={(t: ExplainTarget) => {
               setTutorTab('explain')
               explain.start({ target: t, page })

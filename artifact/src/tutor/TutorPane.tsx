@@ -8,10 +8,12 @@ import { useApp } from '../lib/appContext.ts'
 import type { ExplainAngle, ExplainTarget, Figure } from './calls.ts'
 import { CheckTab } from './CheckTab.tsx'
 import type { Check } from './useCheck.ts'
+import { Tracer } from './Tracer.tsx'
+import type { TraceRun } from './useTrace.ts'
 import { useTutorState } from './client.ts'
 import type { Chat, Explain, Failure, Vision } from './useStudy.ts'
 
-export type TutorTab = 'explain' | 'ask' | 'check'
+export type TutorTab = 'explain' | 'ask' | 'check' | 'steps'
 
 const KIND_LABEL: Record<Figure['kind'], string> = {
   diagram: 'Diagram',
@@ -77,6 +79,7 @@ interface Props {
   onShowFigures: () => void
   check: Check
   onExplainMissed: (t: ExplainTarget) => void
+  trace: TraceRun
 }
 
 export function TutorPane(p: Props) {
@@ -90,7 +93,7 @@ export function TutorPane(p: Props) {
       className={`flex flex-col bg-white dark:bg-slate-900 ${p.width === null ? 'min-w-0 flex-1' : 'shrink-0 border-s border-slate-200 dark:border-slate-800'}`}
     >
       <div role="tablist" className="flex border-b border-slate-200 text-sm dark:border-slate-800">
-        {(['explain', 'ask', 'check'] as const).map((k) => (
+        {(['explain', 'ask', 'check', 'steps'] as const).map((k) => (
           <button
             key={k}
             role="tab"
@@ -137,13 +140,14 @@ export function TutorPane(p: Props) {
           {p.tab === 'explain' && <ExplainTab {...p} />}
           {p.tab === 'ask' && <AskTab {...p} />}
           {p.tab === 'check' && <CheckTab check={p.check} onCite={p.onCite} pageHref={p.pageHref} onExplainMissed={p.onExplainMissed} />}
+          {p.tab === 'steps' && <StepsTab {...p} />}
         </div>
       )}
     </aside>
   )
 }
 
-function ExplainTab({ page, explain, vision, getSelection, onCite, pageHref, onShowFigures }: Props) {
+function ExplainTab({ page, explain, vision, getSelection, onCite, pageHref, onShowFigures, onTab, trace }: Props) {
   const [note, setNote] = useState<string | null>(null)
   const busy = explain.status === 'looking' || explain.status === 'thinking' || explain.status === 'streaming'
   const req = explain.request
@@ -202,7 +206,17 @@ function ExplainTab({ page, explain, vision, getSelection, onCite, pageHref, onS
       </div>
       {note && <p className="text-sm text-slate-500">{note}</p>}
 
-      <FiguresSection page={page} vision={vision} explain={explain} busy={busy} onShowFigures={onShowFigures} />
+      <FiguresSection
+        page={page}
+        vision={vision}
+        explain={explain}
+        busy={busy}
+        onShowFigures={onShowFigures}
+        onTrace={(f) => {
+          onTab('steps')
+          trace.start({ kind: 'figure', figure: f }, page)
+        }}
+      />
 
       {title && (
         <section aria-label="Explanation" className="border-t border-slate-200 pt-3 dark:border-slate-800">
@@ -255,7 +269,74 @@ function ExplainTab({ page, explain, vision, getSelection, onCite, pageHref, onS
   )
 }
 
-function FiguresSection({ page, vision, explain, busy, onShowFigures }: { page: number; vision: Vision; explain: Explain; busy: boolean; onShowFigures: () => void }) {
+/** Figures a step-through helps with: processes, data and code (not photos). */
+const TRACEABLE: Figure['kind'][] = ['diagram', 'chart', 'table', 'code', 'formula']
+
+/** The Steps tab (F-24, F-37): one call writes the steps; the player needs no more. */
+function StepsTab({ page, trace, getSelection, onCite, pageHref }: Props) {
+  const [note, setNote] = useState<string | null>(null)
+  const busy = trace.status === 'loading'
+  const t = trace.target
+  const title =
+    trace.trace?.title ??
+    (t?.kind === 'figure' ? `${KIND_LABEL[t.figure.kind]} on p.${trace.page}` : t?.kind === 'selection' ? `Selection on p.${trace.page}` : t ? `Page ${trace.page}` : null)
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm text-slate-600 dark:text-slate-300">
+        Step through an algorithm or a process one action at a time: the code line, the state after each step, and a prediction to make before some steps.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={primaryButton} disabled={busy} onClick={() => trace.start({ kind: 'page' }, page)}>
+          Step through this page
+        </button>
+        <button
+          type="button"
+          className={button}
+          disabled={busy}
+          onClick={() => {
+            const text = getSelection()
+            if (!text) {
+              setNote('Select some code or a passage on the page first.')
+              return
+            }
+            setNote(null)
+            trace.start({ kind: 'selection', text }, page)
+          }}
+        >
+          Step through selection
+        </button>
+      </div>
+      {note && <p className="text-sm text-slate-500">{note}</p>}
+      <p className="text-xs text-slate-500">For a diagram or chart, use Steps next to it in the Explain tab’s figure list.</p>
+      {title && (
+        <section aria-label="Trace" className="flex flex-col gap-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+          <h3 className="text-sm font-semibold" dir="auto">
+            {title}
+          </h3>
+          {busy && <Thinking label="Writing the steps…" onStop={trace.stop} />}
+          {trace.error && <FailureLine f={trace.error} onRetry={() => t && trace.start(t, trace.page)} />}
+          {trace.status === 'ready' && trace.trace && <Tracer key={trace.id} trace={trace.trace} figureUrl={trace.figureUrl} onCite={onCite} pageHref={pageHref} />}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function FiguresSection({
+  page,
+  vision,
+  explain,
+  busy,
+  onShowFigures,
+  onTrace,
+}: {
+  page: number
+  vision: Vision
+  explain: Explain
+  busy: boolean
+  onShowFigures: () => void
+  onTrace: (f: Figure) => void
+}) {
   const { tutor } = useApp()
   const t = useTutorState(tutor)
   if (vision.status === 'loading') return null
@@ -291,6 +372,11 @@ function FiguresSection({ page, vision, explain, busy, onShowFigures }: { page: 
                 >
                   Explain
                 </button>
+                {TRACEABLE.includes(f.kind) && f.bbox && (
+                  <button type="button" className={button} onClick={() => onTrace(f)} title="Step through it, predicting each step">
+                    Steps
+                  </button>
+                )}
               </li>
             ))}
           </ul>
