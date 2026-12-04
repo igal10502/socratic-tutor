@@ -20,6 +20,14 @@ class Settings(BaseSettings):
     # Local data folder (PDFs, page PNGs, figure crops, SQLite db). Git-ignored.
     studydesk_data_dir: Path = REPO_ROOT / "data"
     studydesk_cors_origins: str = "http://localhost:5173"
+    # F-01 limits: ~200 pages / 50 MB per file (some slack on pages).
+    studydesk_max_upload_mb: int = 50
+    studydesk_max_pages: int = 300
+    # F-28: page render resolution and thumbnail width.
+    studydesk_render_dpi: int = 150
+    studydesk_thumb_width: int = 200
+    # Run ingest inline instead of on the background worker (tests).
+    studydesk_ingest_sync: bool = False
 
     @property
     def db_path(self) -> Path:

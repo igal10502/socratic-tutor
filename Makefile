@@ -24,8 +24,9 @@ setup:
 dev:
 	$(VENV_PY) scripts/dev.py
 
+# API only, no auto-reload (make dev restarts it on change; see scripts/dev.py).
 backend:
-	$(VENV_PY) -m uvicorn app.main:app --reload --port 8000 --app-dir backend
+	$(VENV_PY) -m uvicorn app.main:app --port 8000 --app-dir backend
 
 frontend:
 	npm --prefix frontend run dev

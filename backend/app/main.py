@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -6,13 +7,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import __version__
 from app.config import get_settings
 from app.db import init_db
-from app.routers import health
+from app.ingest import jobs
+from app.routers import courses, documents, health
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s: %(message)s")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    jobs.resume_pending()
     yield
+    jobs.shutdown()
 
 
 def create_app() -> FastAPI:
@@ -25,6 +31,8 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(health.router)
+    app.include_router(courses.router)
+    app.include_router(documents.router)
     return app
 
 
