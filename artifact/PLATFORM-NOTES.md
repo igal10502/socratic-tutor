@@ -496,8 +496,10 @@ on the same page. This was the last A1 "Done when" item.
   four documents (including the scanned notes) in under a second; a question
   returned three pages with reasons and highlighted snippets.
 
+- **4 December 2026, claude.ai:** the user ran a search by meaning in the
+  published artifact (`5f0d5d9`) and confirmed it works.
+
 ## Still open
 
-- A8 on claude.ai: one search by meaning on a real course.
 - Every F-xx in the v0.2 spec is built, except F-27 (Docker and CI), which was
   dropped for this edition (SPEC.md 5).
