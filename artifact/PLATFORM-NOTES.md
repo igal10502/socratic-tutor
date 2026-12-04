@@ -76,6 +76,12 @@ origin, under a path like `/_f/<id>/`. The viewer was the owner, with edit right
   it read the image and answered with valid JSON in about 1 s. Every reply is still
   validated by hand (SPEC.md 7.1).
 
+## A1 on claude.ai
+
+**4 December 2026:** the published app (`dist/` from `f026bc3`) worked on claude.ai:
+create a course, upload a real lecture PDF, open it, turn pages, reload. It reopened
+on the same page. This was the last A1 "Done when" item.
+
 ## Decisions taken while building A1
 
 - **D-12 Page rows are created lazily.** Upload doesn't write one `page_<docId>_<n>`
