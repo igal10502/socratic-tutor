@@ -1,7 +1,7 @@
 // The tutor pane (right of the reader): Explain (page, selection, figure), Ask (a
 // chat about a selection) and Check (phase A3). Every call starts from a click and
 // can be stopped; every error code has its message and its next step (SPEC.md 4.1).
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { button, primaryButton } from '../components/Layout.tsx'
 import { Markdown } from '../components/Markdown.tsx'
 import { useApp } from '../lib/appContext.ts'
@@ -36,10 +36,21 @@ function FailureLine({ f, onRetry, retryLabel = 'Try again' }: { f: Failure; onR
 }
 
 function Thinking({ label, onStop }: { label: string; onStop: () => void }) {
+  // Seconds since the call started: long thinking shouldn't look stuck.
+  const [start] = useState(() => Date.now())
+  const [now, setNow] = useState(start)
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const secs = Math.round((now - start) / 1000)
   return (
     <div className="flex items-center gap-3 text-sm text-slate-500" role="status">
       <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-indigo-500" />
-      <span className="flex-1">{label}</span>
+      <span className="flex-1">
+        {label}
+        {secs >= 2 && <span className="ms-1 tabular-nums">{secs} s</span>}
+      </span>
       <button type="button" className={button} onClick={onStop}>
         Stop
       </button>
@@ -48,6 +59,8 @@ function Thinking({ label, onStop }: { label: string; onStop: () => void }) {
 }
 
 interface Props {
+  /** Width in px (set by the divider). */
+  width: number
   page: number
   tab: TutorTab
   onTab: (t: TutorTab) => void
@@ -66,7 +79,7 @@ export function TutorPane(p: Props) {
   const t = useTutorState(tutor)
 
   return (
-    <aside aria-label="Tutor" className="flex w-[27rem] shrink-0 flex-col border-s border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <aside aria-label="Tutor" style={{ width: p.width }} className="flex shrink-0 flex-col border-s border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
       <div role="tablist" className="flex border-b border-slate-200 text-sm dark:border-slate-800">
         {(['explain', 'ask', 'check'] as const).map((k) => (
           <button
@@ -83,6 +96,26 @@ export function TutorPane(p: Props) {
           </button>
         ))}
       </div>
+      {!t.hidden && (
+        <div className="flex items-center justify-end gap-2 border-b border-slate-200 px-3 py-1.5 text-xs text-slate-500 dark:border-slate-800">
+          <span id="speed-label">Answers:</span>
+          <div role="radiogroup" aria-labelledby="speed-label" className="flex overflow-hidden rounded-md border border-slate-300 dark:border-slate-700">
+            {(['fast', 'thorough'] as const).map((s) => (
+              <button
+                key={s}
+                type="button"
+                role="radio"
+                aria-checked={t.speed === s}
+                onClick={() => tutor.setSpeed(s)}
+                title={s === 'fast' ? 'Claude thinks less first: answers start sooner' : 'Claude thinks longer first: slower, more careful'}
+                className={`px-2 py-0.5 capitalize ${t.speed === s ? 'bg-indigo-600 text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {t.hidden ? (
         <p className="p-4 text-sm text-slate-600 dark:text-slate-300" role="status">
           {t.hidden}

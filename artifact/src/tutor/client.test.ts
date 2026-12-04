@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createDevPlatform } from '../platform/devPlatform.ts'
 import { memoryKV } from '../platform/kv.ts'
 import type { CapabilityName } from '../platform/types.ts'
@@ -55,5 +55,21 @@ describe('tutor client', () => {
     p.dev.failNext('rate_limited', { reason: 'usage_limit' })
     await expect(t.run(explainCall(course, page, { kind: 'page' }, { withImages: false }))).rejects.toMatchObject({ reason: 'usage_limit' })
     expect(t.state()).toMatchObject({ hidden: null, textOnly: null })
+  })
+
+  it('asks for low effort in Fast mode, never for Go deeper, and remembers the choice', async () => {
+    const p = await dev()
+    const t = createTutor(p)
+    const ask = vi.spyOn(p, 'ask').mockResolvedValue({ text: 'ok', truncated: false })
+    expect(t.state().speed).toBe('fast')
+    await t.run(explainCall(course, page, { kind: 'page' }, { withImages: false }))
+    expect(ask.mock.calls[0][1]).toMatchObject({ effort: 'low', tier: 'default' })
+    await t.run(explainCall(course, page, { kind: 'page' }, { withImages: false, deeper: true }))
+    expect(ask.mock.calls[1][1]).not.toHaveProperty('effort')
+    t.setSpeed('thorough')
+    await t.run(explainCall(course, page, { kind: 'page' }, { withImages: false }))
+    expect(ask.mock.calls[2][1]).not.toHaveProperty('effort')
+    expect(createTutor(p).state().speed).toBe('thorough')
+    t.setSpeed('fast')
   })
 })

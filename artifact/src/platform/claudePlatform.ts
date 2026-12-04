@@ -39,6 +39,7 @@ function rawOptions(opts: AskOptions | undefined): RawSampleOptions {
   if (opts.signal) o.signal = opts.signal
   if (opts.images && opts.images.length > 0) o.images = opts.images
   if (opts.tier) o.modelTier = opts.tier
+  if (opts.effort) o.effort = opts.effort
   if (opts.cache !== undefined) o.cache = opts.cache
   return o
 }

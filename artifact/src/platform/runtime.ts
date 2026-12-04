@@ -19,6 +19,8 @@ export interface RawSampleOptions {
   signal?: AbortSignal
   images?: Blob | Blob[]
   modelTier?: 'quick' | 'default' | 'complex'
+  /** How much Claude thinks first (contract: sample options). */
+  effort?: 'low' | 'medium' | 'high'
   cache?: boolean | { gcTime?: number; refresh?: boolean }
 }
 

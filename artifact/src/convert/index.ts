@@ -1,6 +1,7 @@
 // Turn PowerPoint, Word, image and text files into a PDF in the browser, so the
 // rest of StudyDesk (reader, ingest, search, vision, tutor) keeps working on PDFs.
-// Each slide or page becomes a page image plus an invisible text layer.
+// Each slide or page becomes a page image plus an invisible text layer. Slides are
+// drawn by our own PowerPoint renderer (pptx/); Word and text go through the DOM.
 // Everything here loads lazily: only when a non-PDF file is added.
 import type { FileKind } from './detect.ts'
 import type { PageImage } from './pdfBuilder.ts'
@@ -10,6 +11,18 @@ export const MAX_CONVERTED_BYTES = 20 * 1024 * 1024
 /** Office and text inputs can be larger than their PDF (the PDF is what's stored). */
 export const MAX_INPUT_BYTES = 60 * 1024 * 1024
 const PX_TO_PT = 0.75
+/** Slides are drawn this many px on their long edge (the platform downsizes to ~1.2 MP for Claude). */
+const SLIDE_LONG_EDGE = 1600
+
+function canvasJpeg(canvas: HTMLCanvasElement): Promise<Uint8Array> {
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (b) => (b ? b.arrayBuffer().then((buf) => resolve(new Uint8Array(buf)), reject) : reject(new Error('Could not encode a slide image'))),
+      'image/jpeg',
+      0.85,
+    ),
+  )
+}
 const TEXT_CHARS_VISUAL = 300 // same rule as ingest/analyse.ts
 const VISUAL_SHARE = 0.2
 
@@ -89,23 +102,26 @@ export async function convertToPdf(
     pages.push(await imagePage(file))
     visual.push(true)
     onProgress?.({ done: 1, total: 1 })
+  } else if (kind === 'pptx') {
+    // Our own renderer draws each slide straight onto a canvas (D-27).
+    const { openPresentation } = await import('./pptx/index.ts')
+    const deck = await openPresentation(await file.arrayBuffer())
+    if (deck.count === 0) throw new ConvertError('No slides could be read from this PowerPoint file.')
+    const scale = SLIDE_LONG_EDGE / Math.max(deck.widthPx, deck.heightPx)
+    const canvas = document.createElement('canvas')
+    for (let i = 0; i < deck.count; i++) {
+      onProgress?.({ done: i, total: deck.count })
+      const r = await deck.render(i, canvas, scale)
+      const jpeg = await canvasJpeg(canvas)
+      add({ jpeg, width: deck.widthPx, height: deck.heightPx, runs: r.runs, visualShare: r.visualShare, textChars: r.textChars })
+      // Let the page repaint (progress) between slides.
+      await new Promise((res) => setTimeout(res, 0))
+    }
+    onProgress?.({ done: deck.count, total: deck.count })
   } else {
     const host = office.offscreenHost()
     try {
-      if (kind === 'pptx') {
-        const deck = await office.openPptx(host, await file.arrayBuffer())
-        try {
-          if (deck.count === 0) throw new ConvertError('No slides could be read from this PowerPoint file.')
-          for (let i = 0; i < deck.count; i++) {
-            onProgress?.({ done: i, total: deck.count })
-            add(await capture.captureElement(await deck.render(i)))
-          }
-          onProgress?.({ done: deck.count, total: deck.count })
-        } finally {
-          deck.destroy()
-        }
-      } else {
-        const rendered =
+      const rendered =
           kind === 'docx'
             ? await office.renderDocx(host, await file.arrayBuffer())
             : await office.renderText(host, await file.text(), kind === 'markdown')
@@ -116,7 +132,6 @@ export async function convertToPdf(
           for (const c of await capture.capturePages(page.el, page.pageHeight)) add(c)
         }
         onProgress?.({ done: rendered.length, total: rendered.length })
-      }
     } finally {
       host.remove()
     }

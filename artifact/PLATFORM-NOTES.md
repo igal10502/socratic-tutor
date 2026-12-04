@@ -150,30 +150,25 @@ on the same page. This was the last A1 "Done when" item.
   .docx, PNG/JPEG/WebP/GIF, .txt and .md into a PDF before ingest, so the reader,
   search, outline, vision and tutor stay PDF-only. Each slide or page is rendered
   offscreen:
-  - .pptx with pptx-preview (one slide at a time);
+  - .pptx with our own renderer, drawn straight to a canvas (D-27);
   - .docx with docx-preview (Word's own page breaks);
   - .txt and .md as A4 pages, with Markdown through the sanitizing renderer;
   - images become one page each.
 
-  Each page is captured with modern-screenshot as a JPEG (about 1800 px on its long
-  side). The PDF is built with pdf-lib: the page image plus an invisible text layer
+  Word and text pages are captured with modern-screenshot as a JPEG (about 1800 px on
+  its long side); slides are drawn at 1600 px. The PDF is built with pdf-lib: the page image plus an invisible text layer
   (rendering mode 3) in embedded Noto Sans and Noto Sans Hebrew subsets. pdf.js
   reads the text back for search, selection and the outline heuristic, including
   Hebrew in reading order (tested in node). The stored asset is the PDF; the doc row
   keeps the original filename and `source`.
-- **D-24 Rendering waits.** Slides with charts or SVG wait until the DOM has been
-  quiet for 300 ms, then for 3 animation frames, then a short quiet again. Charts
-  draw over several frames, and animation frames pause while the tab is hidden, so
-  a hidden tab delays the conversion instead of capturing blank charts. The upload
-  box asks you to keep the tab open.
-- **D-25 pptx-preview needs help.**
-  - Some generators list parts in `[Content_Types].xml` that the file doesn't
-    contain; pptx-preview then finds no slides. `normalizePptx` drops those entries.
-  - It labels untitled charts with a Chinese placeholder ("图表标题"); those SVG
-    text nodes are removed.
-  - Its list mode renders nothing; `renderSingleSlide(i)` works.
-  - Licence: the npm package is free for personal and commercial use, but its
-    source is closed (minified). Replacing it means writing a PPTX renderer.
+- **D-24 Rendering waits (Word and text).** Pages wait for fonts, images and two
+  animation frames before capture. Animation frames pause while the tab is hidden,
+  so a hidden tab delays the conversion instead of capturing half-drawn pages. The
+  upload box asks you to keep the tab open.
+- **D-25 (superseded by D-27).** pptx-preview, the first PowerPoint converter,
+  mis-drew real lecture decks: master logos over the content, rotated labels as
+  stacked letters. It was also slow, about a second per slide through a DOM
+  screenshot, and its source is closed. It and its chart library are removed.
 - **D-26 Limits and refusals.**
   - Files to convert may be up to 60 MB; the resulting PDF must fit the 20 MB
     assets cap, and is refused with an explanation if it doesn't.
@@ -186,6 +181,44 @@ on the same page. This was the last A1 "Done when" item.
     so short leftover pages don't fool the heading heuristic.
 - Test files are generated in code (`dev/officeFixtures.ts`, with pptxgenjs and
   docx as devDependencies, never in the build); no Office file is committed.
+
+## Faster, faithful PowerPoint; resizable tutor; faster answers (user feedback)
+
+- **D-27 Our own PowerPoint renderer** (`src/convert/pptx/`). It reads the slide XML
+  with JSZip and DOMParser and draws straight onto a canvas, with no DOM and no
+  screenshot.
+  - **Layering:** background, then master graphics, then layout graphics, then
+    the slide's own shapes. `showMasterSp="0"` on a layout or slide hides the
+    graphics underneath, which fixes the logo-over-content bug.
+  - **Placeholders** take position, fill, line, body properties and text styles
+    from their layout and master placeholders (by idx, then type).
+  - **Text styles** inherit in order: presentation defaults, master text styles,
+    the shape style's font color, placeholder lstStyles, then paragraph and run.
+  - **Text layout:** wrapping, bullets (with Wingdings/Symbol look-alikes and
+    autonumbers), spacing, alignment, right-to-left paragraphs, normAutofit
+    fontScale / shrink, and vertical text (`vert`, `vert270`, stacked).
+  - **Shapes:** about 50 preset geometries, custom geometry, line ends, gradients,
+    rotation and flips, groups, cropped pictures (srcRect), tables (with the
+    built-in default table style), charts (bar, column, line, area, pie and
+    doughnut from cached values) and SmartArt (its drawing part).
+  - **Not drawn:** EMF/WMF/TIFF pictures show as a dashed placeholder box, because
+    browsers can't decode them.
+  - **Speed:** in dev, a 2-slide deck converts, ingests and saves in 0.8 s.
+  - **Search layer and visual flags** come from the slide's own shapes only, not
+    from master or layout decoration.
+- **D-28 Resizable tutor pane.** A divider between the page and the tutor works
+  like Claude's side panel. Drag it, or focus it and use ←/→ (Shift for bigger
+  steps, Home/End for the limits); double-click resets it.
+  - The page view keeps at least 280 px.
+  - The width is saved per browser.
+  - The PDF page re-fits 120 ms after resizing stops, not on every pixel.
+- **D-29 Faster explanations.**
+  - The first explanation of a page no longer waits for the vision pass: both
+    start together, and Stop cancels both.
+  - A Fast / Thorough setting (saved per browser, Fast by default) sends
+    `effort: "low"` with every call except "Go deeper", so Claude thinks less
+    before it writes.
+  - While the tutor thinks, it shows the seconds elapsed.
 
 ## Still open
 

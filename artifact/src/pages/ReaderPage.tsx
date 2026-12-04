@@ -10,6 +10,7 @@ import { Page as PdfPage } from 'react-pdf'
 import 'react-pdf/dist/Page/TextLayer.css'
 import { button, Crumb, input, LoadError, Page, TopBar, UsageNote } from '../components/Layout.tsx'
 import { Snippet } from '../components/Snippet.tsx'
+import { Splitter } from '../components/Splitter.tsx'
 import { ingestPdf } from '../ingest/index.ts'
 import { useApp } from '../lib/appContext.ts'
 import { errorText, useLoad } from '../lib/load.ts'
@@ -29,6 +30,20 @@ import { useChat, useExplain, useVision, type StudyDoc as Study } from '../tutor
 import { OpenWithoutSaving } from './LibraryPage.tsx'
 
 const SAVE_DELAY_MS = 600
+const TUTOR_WIDTH_KEY = 'reader.tutorWidth'
+const TUTOR_DEFAULT = 432
+const TUTOR_MIN = 300
+/** The page view keeps at least this much room. */
+const PAGE_MIN = 280
+
+function readWidth(): number {
+  try {
+    const n = Number(localStorage.getItem(TUTOR_WIDTH_KEY))
+    return Number.isFinite(n) && n >= TUTOR_MIN ? n : TUTOR_DEFAULT
+  } catch {
+    return TUTOR_DEFAULT
+  }
+}
 type Tab = 'outline' | 'pages' | 'search' | 'skills'
 
 function useElementWidth<T extends HTMLElement>() {
@@ -37,9 +52,18 @@ function useElementWidth<T extends HTMLElement>() {
   useEffect(() => {
     const el = ref.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    // Debounced: while a divider is dragged, the PDF page re-fits once it settles.
+    let t: ReturnType<typeof setTimeout> | undefined
+    const ro = new ResizeObserver(([entry]) => {
+      clearTimeout(t)
+      const w = entry.contentRect.width
+      t = setTimeout(() => setWidth(w), 120)
+    })
     ro.observe(el)
-    return () => ro.disconnect()
+    return () => {
+      clearTimeout(t)
+      ro.disconnect()
+    }
   }, [])
   return [ref, width] as const
 }
@@ -305,6 +329,11 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
   const [sidebar, setSidebar] = useState(true)
   const [tutorOpen, setTutorOpen] = useState(() => platform.capabilities.sample.available && readPref('reader.tutor', 'open', ['open', 'closed']) === 'open')
   const [tutorTab, setTutorTab] = useState<TutorTab>('explain')
+  const [tutorWidth, setTutorWidth] = useState(() => readWidth())
+  useEffect(() => {
+    const t = setTimeout(() => writePref(TUTOR_WIDTH_KEY, String(tutorWidth)), 300)
+    return () => clearTimeout(t)
+  }, [tutorWidth])
   const [showFigures, setShowFigures] = useState(false)
   const [mainRef, mainWidth] = useElementWidth<HTMLDivElement>()
   const pageRef = useRef<HTMLDivElement>(null)
@@ -370,7 +399,7 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
         return
       }
       const t = e.target
-      if (t instanceof Element && t.closest('input, textarea, select, [contenteditable="true"], [role="alertdialog"]')) return
+      if (t instanceof Element && t.closest('input, textarea, select, [contenteditable="true"], [role="alertdialog"], [role="separator"]')) return
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const keys: Record<string, () => void> = {
         ArrowRight: () => goClamped(page + 1),
@@ -554,7 +583,18 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
         </main>
 
         {tutorAvailable && tutorOpen && (
+          <Splitter
+            label="Resize the tutor"
+            width={tutorWidth}
+            min={TUTOR_MIN}
+            max={() => window.innerWidth - (sidebar ? 288 : 0) - PAGE_MIN}
+            onWidth={setTutorWidth}
+            onReset={() => setTutorWidth(TUTOR_DEFAULT)}
+          />
+        )}
+        {tutorAvailable && tutorOpen && (
           <TutorPane
+            width={tutorWidth}
             page={page}
             tab={tutorTab}
             onTab={setTutorTab}

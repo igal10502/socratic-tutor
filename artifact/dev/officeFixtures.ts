@@ -3,7 +3,71 @@
 // Not imported by the app; load it from the browser console:
 //   const f = await import('/dev/officeFixtures.ts'); const file = await f.samplePptx()
 import { AlignmentType, Document, HeadingLevel, Packer, PageBreak, Paragraph, Table, TableCell, TableRow, TextRun } from 'docx'
+import JSZip from 'jszip'
 import PptxGenJS from 'pptxgenjs'
+
+function logoPng(): string {
+  const c = document.createElement('canvas')
+  c.width = 600
+  c.height = 260
+  const g = c.getContext('2d')!
+  g.fillStyle = '#ffffff'
+  g.fillRect(0, 0, 600, 260)
+  g.fillStyle = '#333'
+  g.font = 'bold 150px sans-serif'
+  g.fillText('SCE', 20, 150)
+  g.fillStyle = '#9bbb3b'
+  g.fillRect(0, 200, 600, 60)
+  return c.toDataURL('image/png').replace('data:', '')
+}
+
+/**
+ * A deck like a typical college lecture: a layout with a big logo and a vertical
+ * course-name label, used by every slide; slide 2 hides those graphics
+ * (showMasterSp="0", as PowerPoint content slides often do).
+ */
+export async function sampleLecturePptx(): Promise<File> {
+  const pptx = new PptxGenJS()
+  pptx.layout = 'LAYOUT_16x9'
+  pptx.defineSlideMaster({
+    title: 'COLLEGE',
+    background: { color: 'F4F4F4' },
+    objects: [
+      { image: { x: 0.6, y: 0.5, w: 3.4, h: 1.5, data: logoPng() } },
+      { text: { text: 'Programming Languages', options: { x: -1.2, y: 1.6, w: 2.8, h: 0.3, rotate: 270, fontSize: 11, color: '555555' } } },
+    ],
+  })
+  const s1 = pptx.addSlide({ masterName: 'COLLEGE' })
+  s1.addText('Programming Languages', { x: 4.3, y: 2.4, w: 5.2, h: 0.9, fontSize: 30, bold: true })
+  s1.addText('Lecture 1', { x: 4.3, y: 3.3, w: 5.2, h: 0.5, fontSize: 18, color: '666666' })
+  const s2 = pptx.addSlide({ masterName: 'COLLEGE' })
+  s2.addText([{ text: 'It is ' }, { text: 'similar', options: { bold: true } }, { text: ' and it is ' }, { text: 'different', options: { bold: true } }, { text: ' from NLs' }], { x: 0.6, y: 0.4, w: 9, h: 0.8, fontSize: 30 })
+  s2.addText(
+    [
+      { text: 'Natural Language', options: { color: 'C00000', bold: true, breakLine: true } },
+      { text: 'Has grammar unit (sentence)', options: { breakLine: true } },
+      { text: 'GU has structure (specified by language grammar)', options: { breakLine: true } },
+      { text: 'People are smart (?!)', options: { color: 'FF0000', bullet: { code: '2714' }, indentLevel: 1 } },
+    ],
+    { x: 0.6, y: 1.5, w: 4.3, h: 3, fontSize: 18, valign: 'top' },
+  )
+  s2.addText(
+    [
+      { text: 'Programming Language', options: { color: 'C00000', bold: true, breakLine: true } },
+      { text: 'Has grammar unit (statement/expression)', options: { breakLine: true } },
+      { text: 'Computers are stupid', options: { color: 'FF0000', bullet: { code: '2714' }, indentLevel: 1 } },
+    ],
+    { x: 5.1, y: 2.2, w: 4.4, h: 2.5, fontSize: 18, valign: 'top' },
+  )
+  const blob = (await pptx.write({ outputType: 'blob' })) as Blob
+  // Hide the layout graphics on slide 2, as the real deck does.
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer())
+  const xml = await zip.file('ppt/slides/slide2.xml')!.async('string')
+  zip.file('ppt/slides/slide2.xml', xml.replace('<p:sld ', '<p:sld showMasterSp="0" '))
+  return new File([await zip.generateAsync({ type: 'blob' })], 'Lecture 1 - Programming Languages.pptx', {
+    type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  })
+}
 
 export async function samplePptx(): Promise<File> {
   const pptx = new PptxGenJS()

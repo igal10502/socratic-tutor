@@ -6,8 +6,21 @@ import { actionFor, describeError, toPlatformError } from '../platform/errors.ts
 import type { AskResult, Platform, PlatformError } from '../platform/types.ts'
 import type { CallSpec } from './calls.ts'
 
+export type Speed = 'fast' | 'thorough'
+const SPEED_KEY = 'tutor.speed'
+
+function readSpeed(): Speed {
+  try {
+    return localStorage.getItem(SPEED_KEY) === 'thorough' ? 'thorough' : 'fast'
+  } catch {
+    return 'fast'
+  }
+}
+
 export interface TutorState {
   calls: number
+  /** fast = Claude thinks less before answering (effort: low); "Go deeper" is never fast. */
+  speed: Speed
   /** Set once a code says the tutor can't run in this view; the reason for the UI. */
   hidden: string | null
   /** Set when images can't be sent; the tutor works from text. */
@@ -26,6 +39,7 @@ export interface Tutor {
   subscribe(fn: () => void): () => void
   /** Whether page images should be sent at all. */
   canSendImages(): boolean
+  setSpeed(s: Speed): void
   run(spec: CallSpec, opts?: RunOptions): Promise<AskResult>
   runJson(spec: CallSpec, opts?: RunOptions): Promise<unknown>
 }
@@ -33,6 +47,7 @@ export interface Tutor {
 export function createTutor(platform: Platform): Tutor {
   let state: TutorState = {
     calls: 0,
+    speed: readSpeed(),
     hidden: platform.capabilities.sample.available ? null : (platform.capabilities.sample.reason ?? 'The tutor is not available.'),
     textOnly: platform.capabilities.images.available ? null : (platform.capabilities.images.reason ?? 'Images are off.'),
   }
@@ -60,6 +75,7 @@ export function createTutor(platform: Platform): Tutor {
     set({ calls: state.calls + 1 })
     return {
       tier: spec.tier,
+      ...(state.speed === 'fast' && spec.tier !== 'complex' ? { effort: 'low' as const } : {}),
       cache: spec.cache,
       fixture: spec.fixture,
       signal: opts?.signal,
@@ -75,6 +91,14 @@ export function createTutor(platform: Platform): Tutor {
       return () => listeners.delete(fn)
     },
     canSendImages: () => !state.textOnly,
+    setSpeed: (speed) => {
+      set({ speed })
+      try {
+        localStorage.setItem(SPEED_KEY, speed)
+      } catch {
+        // per-browser convenience only
+      }
+    },
     run: async (spec, opts) => {
       const o = common(spec, opts)
       return platform.ask(spec.input, o).catch(onError)

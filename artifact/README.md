@@ -37,7 +37,8 @@ What works so far (phase A1):
     uploaded, then listed.
   - To try conversions with generated files under `npm run dev`, run this in the
     browser console: `const f = await import('/dev/officeFixtures.ts')`, then
-    `await f.samplePptx()`, `f.sampleDocx()` or `f.sampleMarkdown()`.
+    `await f.samplePptx()`, `f.sampleLecturePptx()`, `f.sampleDocx()` or
+    `f.sampleMarkdown()`.
   You can also change the mode or exam date, and delete documents or the course
   (each delete asks first, in the page).
 - **Reader** (`#doc-<id>-p<n>`): pdf.js with selectable text, an outline (bookmarks,
@@ -47,7 +48,9 @@ What works so far (phase A1):
 
 Added in phase A2 (each Claude call starts from a click and has a Stop button):
 
-- **Tutor pane** (right; the **Tutor** button toggles it):
+- **Tutor pane** (right; the **Tutor** button toggles it). Drag the divider
+  between the page and the tutor to resize it; double-click it to reset. The
+  **Answers: Fast / Thorough** switch trades careful thinking for speed.
   - **Explain:** "Explain this page", "Explain selection", or explain one figure.
     The first explanation of a page also runs the vision pass, which is stored, so
     each page is looked at once. "Regenerate" asks again; "Go deeper" uses the

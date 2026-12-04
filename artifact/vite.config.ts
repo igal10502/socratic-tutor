@@ -28,7 +28,6 @@ export default defineConfig({
       'marked',
       'dompurify',
       'highlight.js/lib/core',
-      'pptx-preview',
       'docx-preview',
       'modern-screenshot',
       'pdf-lib',

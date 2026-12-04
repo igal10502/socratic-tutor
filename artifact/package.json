@@ -24,7 +24,6 @@
     "modern-screenshot": "^4.7.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "6.5.438",
-    "pptx-preview": "^1.0.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-pdf": "^11.1.0"

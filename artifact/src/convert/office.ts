@@ -1,4 +1,4 @@
-// Render PowerPoint, Word and text files into the page (offscreen) so each slide or
+// Render Word and text files into the page (offscreen) so each slide or
 // page can be captured. Browser only: needs real layout. Nothing here runs scripts
 // from the file; the libraries build DOM from the XML.
 import 'katex/dist/katex.min.css'
@@ -6,7 +6,6 @@ import { renderMarkdown } from '../render/markdown.ts'
 
 /** A4 at 96 dpi, for documents without their own page size. */
 export const A4_PX = { width: 794, height: 1123 }
-export const SLIDE_WIDTH_PX = 960
 
 /** An offscreen host: laid out and painted (capture needs that), but out of view. */
 export function offscreenHost(): HTMLElement {
@@ -60,72 +59,6 @@ export function frames(n: number): Promise<void> {
     const step = (left: number) => (left <= 0 ? resolve() : requestAnimationFrame(() => step(left - 1)))
     step(n)
   })
-}
-
-/** pptx-preview gives untitled charts a Chinese placeholder title ("Chart title"); remove it. */
-export function dropPlaceholderTitles(root: HTMLElement): void {
-  for (const t of root.querySelectorAll('svg text')) if (t.textContent?.trim() === '图表标题') t.remove()
-}
-
-/**
- * Some generators list parts in [Content_Types].xml that the file doesn't contain;
- * pptx-preview then finds no slides. Drop those entries (PLATFORM-NOTES D-23).
- */
-export async function normalizePptx(bytes: ArrayBuffer): Promise<ArrayBuffer> {
-  const { default: JSZip } = await import('jszip')
-  const zip = await JSZip.loadAsync(bytes)
-  const entry = zip.file('[Content_Types].xml')
-  if (!entry) return bytes
-  const xml = await entry.async('string')
-  let changed = false
-  const fixed = xml.replace(/<Override\s+PartName="\/([^"]+)"[^>]*\/>/g, (whole, part: string) => {
-    if (zip.file(decodeURIComponent(part))) return whole
-    changed = true
-    return ''
-  })
-  if (!changed) return bytes
-  zip.file('[Content_Types].xml', fixed)
-  return zip.generateAsync({ type: 'arraybuffer' })
-}
-
-export interface SlideDeck {
-  count: number
-  /** Render slide i (0-based) into the host and return its element. */
-  render(i: number): Promise<HTMLElement>
-  destroy(): void
-}
-
-export async function openPptx(host: HTMLElement, bytes: ArrayBuffer): Promise<SlideDeck> {
-  const { init } = await import('pptx-preview')
-  const clean = await normalizePptx(bytes)
-  // Load once to learn the slide size, then render at 960 px wide in that shape.
-  const probe = init(host, { width: SLIDE_WIDTH_PX, height: 540, mode: 'slide' })
-  const deck = await probe.load(clean)
-  const ratio = deck.width > 0 && deck.height > 0 ? deck.height / deck.width : 9 / 16
-  probe.destroy?.()
-  host.replaceChildren()
-  const viewer = init(host, { width: SLIDE_WIDTH_PX, height: Math.round(SLIDE_WIDTH_PX * ratio), mode: 'slide' })
-  await viewer.load(clean)
-  return {
-    count: viewer.slideCount,
-    async render(i) {
-      viewer.renderSingleSlide(i)
-      await settle(host)
-      // Charts (and SVG shapes) finish drawing a few frames later.
-      // Animation frames pause while the page is hidden, so this also waits for the
-      // tab to be visible again before capturing (D-24).
-      if (host.querySelector('svg, canvas')) {
-        await quiet(host)
-        await frames(3)
-        await quiet(host, 150)
-      }
-      dropPlaceholderTitles(host)
-      const el = host.querySelector<HTMLElement>(`.pptx-preview-slide-wrapper-${i}`)
-      if (!el) throw new Error(`slide ${i + 1} did not render`)
-      return el
-    },
-    destroy: () => viewer.destroy?.(),
-  }
 }
 
 export interface RenderedPage {

@@ -184,13 +184,12 @@ export function useExplain(doc: StudyDoc, vision: Vision, visionPage: number): E
       void (async () => {
         try {
           const withImages = tutor.canSendImages()
-          // The vision pass runs lazily, the first time a page is explained (SPEC.md 5).
-          let v = req.page === visionPage ? vision.result : null
-          if (!v && withImages && req.page === visionPage && vision.status !== 'loading') {
-            set({ status: 'looking' })
-            v = await vision.run(c.signal)
-            if (c.signal.aborted) throw CANCELLED
-            set({ status: 'thinking' })
+          // The vision pass runs lazily, the first time a page is explained (SPEC.md 5),
+          // alongside the explanation rather than before it: the explanation sees the
+          // page image itself. Stop cancels both.
+          const v = req.page === visionPage ? vision.result : null
+          if (!v && withImages && req.target.kind !== 'figure' && req.page === visionPage && (vision.status === 'none' || vision.status === 'error')) {
+            void vision.run(c.signal)
           }
           const ctx = await pageContext(doc, req.page, v)
           const images = !withImages

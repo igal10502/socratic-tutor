@@ -20,6 +20,8 @@ export interface AskOptions {
   /** Page renders (JPEG/PNG/WebP/GIF). Not re-sent in later chat turns. */
   images?: Blob[]
   tier?: ModelTier
+  /** Think less ('low') for faster first text; omitted = the platform's usual. */
+  effort?: 'low' | 'medium' | 'high'
   /** false for chat turns and Regenerate; {gcTime} for the per-page vision pass. */
   cache?: boolean | { gcTime?: number; refresh?: boolean }
   /** Dev mock only: which scripted fixture answers. Ignored on claude.ai. */
