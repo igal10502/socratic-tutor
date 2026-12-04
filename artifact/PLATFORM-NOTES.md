@@ -473,9 +473,11 @@ on the same page. This was the last A1 "Done when" item.
   its outline from the left half to the right part of the figure and scored the
   prediction. Both worked at 375 px.
 
+- **4 December 2026, claude.ai:** the user ran the published artifact
+  (`f0531dc`) and confirmed the tracers work.
+
 ## Still open
 
-- A7 on claude.ai: one page trace and one figure trace.
 - Not built: semantic search (F-25; an artifact has no embeddings, so it would
   be the word search plus one Claude call to rank pages by meaning). F-27 Docker
   and CI were dropped for this edition (SPEC.md 5).
