@@ -103,7 +103,7 @@ export interface CallSpec {
   tier: ModelTier
   cache: boolean | { gcTime: number }
   /** Images to attach, in order, described in the request text. */
-  images: 'none' | 'page' | 'page+crop'
+  images: 'none' | 'page' | 'page+crop' | 'photo'
   /** Dev mock only. */
   fixture: string
 }
@@ -273,11 +273,14 @@ export type ExplainTarget =
   /** After a wrong check answer: re-explain what was missed (skill: Phase 2, step 4). */
   | { kind: 'missed'; skill: string; question: string; answer: string; feedback: string }
 
+/** F-19 "explain again" and "example": the same target, asked differently. */
+export type ExplainAngle = 'different' | 'example'
+
 export function explainCall(
   course: CourseContext,
   page: PageContext,
   target: ExplainTarget,
-  opts: { deeper?: boolean; regenerate?: boolean; withImages: boolean },
+  opts: { deeper?: boolean; regenerate?: boolean; withImages: boolean; angle?: ExplainAngle },
 ): CallSpec {
   const common =
     'This is the Phase 1 explanation; the app runs the check questions separately, so end after inviting questions.'
@@ -338,13 +341,17 @@ export function explainCall(
       common,
     ].join('\n')
   }
+  if (opts.angle === 'different')
+    request += '\nExplain it again from a different angle than before and than the course material: a new analogy or intuition, a different order, a different example.'
+  else if (opts.angle === 'example')
+    request += '\nOnly give one more fully worked example of this, different from the ones in the material and in an earlier explanation, traced step by step. Then stop.'
   if (opts.deeper) request += '\nGo deeper: internals, proofs and edge cases, beyond the first explanation.'
   else if (course.mode === 'cram' && target.kind !== 'missed')
     request += '\nCram mode (the exam is close): keep it condensed: the core idea, one worked example, and the pitfalls that cost points.'
   return {
     input: turns(instructionsTurn(course), pageContextText(page), request.replace(/\n{2,}/g, '\n')),
     tier: opts.deeper ? 'complex' : 'default',
-    cache: opts.regenerate ? false : true,
+    cache: opts.regenerate || opts.angle ? false : true,
     images,
     fixture: 'default',
   }
@@ -396,6 +403,10 @@ export const DRILL_HELP: Record<string, string> = {
   'breaking-input': 'write the input that breaks a given solution',
   'compare-designs': 'compare two designs and defend one against a counter-argument',
   'loop-invariant': 'prove correctness with a loop invariant',
+  'label-it': 'name the labelled parts of a figure and what each does',
+  'read-the-chart': 'read values and the trend from a chart or table',
+  'predict-then-reveal': 'predict the next step of the process a figure shows',
+  'spot-the-problem': 'find what is wrong or missing in a figure',
 }
 
 export interface QuestionRequest {
@@ -414,6 +425,8 @@ export interface QuestionRequest {
   misconceptions: string[]
   /** A logged misconception this question revisits (F-16): a correct answer closes it. */
   revisit?: string | null
+  /** F-35: a visual question about this figure (the page and its crop are attached). */
+  figure?: { page: number; kind: string; caption: string; whatItShows: string } | null
 }
 
 export interface CheckQuestion {
@@ -440,6 +453,9 @@ export function questionCall(course: CourseContext, r: QuestionRequest): CallSpe
         ? `Open misconceptions to probe if it fits: ${r.misconceptions.map((m) => `"${m}"`).join(', ')}.`
         : '',
     course.mode === 'cram' ? 'Cram mode: a short, rapid-fire question in the style of a past exam paper.' : '',
+    r.figure
+      ? `This is a visual question about the ${r.figure.kind} on page ${r.figure.page}${r.figure.caption ? ` ("${r.figure.caption}")` : ''}: the first attached image is the page, the second is the figure, and the user sees the figure next to the question. Ask about what the figure shows; don't describe it in a way that gives the answer away. If part of it is unreadable, ask about another part.`
+      : '',
     'Reply with only this JSON:',
     '{"question": "<markdown; include only the code or visual the question needs>",',
     ' "expected": "<the model answer, markdown>",',
@@ -448,7 +464,7 @@ export function questionCall(course: CourseContext, r: QuestionRequest): CallSpe
   ]
     .filter(Boolean)
     .join('\n')
-  return { input: turns(instructionsTurn(course), context, request), tier: 'default', cache: false, images: 'none', fixture: 'question' }
+  return { input: turns(instructionsTurn(course), context, request), tier: 'default', cache: false, images: r.figure ? 'page+crop' : 'none', fixture: 'question' }
 }
 
 export function validateQuestion(v: unknown): CheckQuestion | null {
@@ -471,7 +487,7 @@ export interface GradeReply {
 
 export function gradeCall(
   course: CourseContext,
-  r: { skill: string; kind: string; question: string; expected: string; rubric: string; answer: string; hintsUsed: number },
+  r: { skill: string; kind: string; question: string; expected: string; rubric: string; answer: string; hintsUsed: number; photo?: boolean },
 ): CallSpec {
   const request = [
     `Grade the user's answer to this check question on "${r.skill}" (drill: ${r.kind}).`,
@@ -488,12 +504,18 @@ export function gradeCall(
     `Hints the user saw: ${r.hintsUsed}.`,
     'User answer:',
     '"""',
-    clip(r.answer, 6000) || '(empty)',
+    clip(r.answer, 6000) || (r.photo ? '(see the photo)' : '(empty)'),
     '"""',
+    r.photo
+      ? 'The answer includes a photo of their hand-drawn work (attached): read it as part of the answer. If part of it is unreadable, say which part in the feedback and grade only what you can read.'
+      : '',
     'Reply with only this JSON:',
     '{"verdict": "correct|partial|wrong", "misconception": "<only when wrong: the mistaken belief, one short phrase>", "feedback": "<markdown: what was right, what was wrong or missing>"}',
-  ].join('\n')
-  return { input: turns(instructionsTurn(course), request), tier: 'quick', cache: false, images: 'none', fixture: 'grade' }
+  ]
+    .filter(Boolean)
+    .join('\n')
+  // A photo needs a model that reads handwriting well: the default tier, not quick.
+  return { input: turns(instructionsTurn(course), request), tier: r.photo ? 'default' : 'quick', cache: false, images: r.photo ? 'photo' : 'none', fixture: 'grade' }
 }
 
 export function validateGrade(v: unknown): GradeReply | null {
@@ -505,6 +527,21 @@ export function validateGrade(v: unknown): GradeReply | null {
   if (!feedback) return null
   const misconception = verdict === 'wrong' ? str(o.misconception, 160) || null : null
   return { verdict, misconception, feedback }
+}
+
+// ---------- draw the question (F-19 "draw") ----------
+
+export function drawCall(course: CourseContext, r: { skill: string; question: string }): CallSpec {
+  const request = [
+    `Draw the setup of this check question on "${r.skill}" so it is easier to think about (skill: "draw"):`,
+    'one small Mermaid diagram, table or trace that uses the exact names and values from the question,',
+    'plus one sentence saying what it shows. Do not answer the question or hint at the answer.',
+    'Question:',
+    '"""',
+    clip(r.question, 4000),
+    '"""',
+  ].join('\n')
+  return { input: turns(instructionsTurn(course), request), tier: 'quick', cache: true, images: 'none', fixture: 'draw' }
 }
 
 // ---------- final assessment (F-20) ----------

@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { button, primaryButton } from '../components/Layout.tsx'
 import { Markdown } from '../components/Markdown.tsx'
 import { useApp } from '../lib/appContext.ts'
-import type { ExplainTarget, Figure } from './calls.ts'
+import type { ExplainAngle, ExplainTarget, Figure } from './calls.ts'
 import { CheckTab } from './CheckTab.tsx'
 import type { Check } from './useCheck.ts'
 import { useTutorState } from './client.ts'
@@ -147,7 +147,7 @@ function ExplainTab({ page, explain, vision, getSelection, onCite, pageHref, onS
   const [note, setNote] = useState<string | null>(null)
   const busy = explain.status === 'looking' || explain.status === 'thinking' || explain.status === 'streaming'
   const req = explain.request
-  const again = (extra: { deeper?: boolean; regenerate?: boolean }) => req && explain.start({ ...req, ...extra })
+  const again = (extra: { deeper?: boolean; regenerate?: boolean; angle?: ExplainAngle }) => req && explain.start({ ...req, ...extra })
 
   const title =
     req?.target.kind === 'figure'
@@ -160,10 +160,27 @@ function ExplainTab({ page, explain, vision, getSelection, onCite, pageHref, onS
           ? `Page ${req.page}`
           : null
 
+  // F-19 keyboard commands (not while typing).
+  const onKey = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).closest('textarea, input, select') || e.ctrlKey || e.metaKey || e.altKey || busy) return
+    const act: Record<string, (() => void) | undefined> = {
+      p: () => explain.start({ target: { kind: 'page' }, page }),
+      a: req ? () => again({ angle: 'different', deeper: false, regenerate: false }) : undefined,
+      e: req ? () => again({ angle: 'example', deeper: false, regenerate: false }) : undefined,
+      g: req ? () => again({ deeper: true, regenerate: false, angle: undefined }) : undefined,
+      r: req ? () => again({ regenerate: true, deeper: false, angle: undefined }) : undefined,
+    }
+    const f = act[e.key]
+    if (f) {
+      e.preventDefault()
+      f()
+    }
+  }
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" onKeyDown={onKey}>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={primaryButton} disabled={busy} onClick={() => explain.start({ target: { kind: 'page' }, page })}>
+        <button type="button" className={primaryButton} disabled={busy} onClick={() => explain.start({ target: { kind: 'page' }, page })} title="Explain this page (p)">
           Explain this page
         </button>
         <button
@@ -192,6 +209,7 @@ function ExplainTab({ page, explain, vision, getSelection, onCite, pageHref, onS
           <h3 className="mb-2 text-sm font-semibold" dir="auto">
             {title}
             {req?.deeper && <span className="ms-2 text-xs font-normal text-indigo-600">deeper</span>}
+            {req?.angle && <span className="ms-2 text-xs font-normal text-indigo-600">{req.angle === 'example' ? 'another example' : 'another angle'}</span>}
           </h3>
           {explain.status === 'looking' && <Thinking label="Looking at the page…" onStop={explain.stop} />}
           {explain.status === 'thinking' && <Thinking label="Thinking…" onStop={explain.stop} />}
@@ -207,6 +225,9 @@ function ExplainTab({ page, explain, vision, getSelection, onCite, pageHref, onS
           )}
           {explain.status === 'interrupted' && <p className="mt-2 text-xs text-slate-500">(interrupted)</p>}
           {explain.truncated && <p className="mt-2 text-xs text-slate-500">This answer was cut short. Try “Go deeper” on a smaller part.</p>}
+          {(explain.status === 'done' || explain.status === 'interrupted') && (
+            <p className="mt-2 text-[11px] text-slate-400">Keys: p page · a explain differently · e another example · g go deeper · r regenerate</p>
+          )}
           {explain.error && (
             <div className="mt-3">
               <FailureLine f={explain.error} onRetry={() => again({ regenerate: explain.error?.code === 'upstream_error' })} />
@@ -214,10 +235,16 @@ function ExplainTab({ page, explain, vision, getSelection, onCite, pageHref, onS
           )}
           {(explain.status === 'done' || explain.status === 'interrupted') && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className={button} onClick={() => again({ regenerate: true, deeper: false })}>
+              <button type="button" className={button} onClick={() => again({ regenerate: true, deeper: false, angle: undefined })} title="Ask again (r)">
                 Regenerate
               </button>
-              <button type="button" className={button} onClick={() => again({ deeper: true, regenerate: false })} title="Uses the most capable model">
+              <button type="button" className={button} onClick={() => again({ angle: 'different', deeper: false, regenerate: false })} title="A new analogy and order (a)">
+                Explain differently
+              </button>
+              <button type="button" className={button} onClick={() => again({ angle: 'example', deeper: false, regenerate: false })} title="One more worked example (e)">
+                Another example
+              </button>
+              <button type="button" className={button} onClick={() => again({ deeper: true, regenerate: false, angle: undefined })} title="Uses the most capable model (g)">
                 Go deeper
               </button>
             </div>

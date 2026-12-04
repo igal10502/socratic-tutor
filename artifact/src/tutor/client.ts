@@ -59,7 +59,7 @@ export function createTutor(platform: Platform): Tutor {
 
   const imagesFor = (spec: CallSpec, opts?: RunOptions): Blob[] | undefined => {
     if (spec.images === 'none' || state.textOnly || !opts?.images?.length) return undefined
-    return spec.images === 'page' ? opts.images.slice(0, 1) : opts.images.slice(0, 2)
+    return spec.images === 'page' || spec.images === 'photo' ? opts.images.slice(0, 1) : opts.images.slice(0, 2)
   }
 
   const onError = (e: unknown): never => {

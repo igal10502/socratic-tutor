@@ -133,6 +133,21 @@ Added in phase A5 (the rest of the spec's feature list):
 - In the dev mock, an uploaded image counts as a scan, and the assessment grades
   answers by keyword like the Check tab ("wrong", "partial").
 
+Added in phase A6:
+
+- **Check tab commands:** Easier / Harder (a fresh question a level down or up),
+  Draw it (a diagram of the question, not the answer), Skill map, and keys
+  (h hint, s skip, d draw, [ easier, ] harder, m map, n next, Ctrl+Enter submit).
+- **Explain:** Explain differently and Another example (keys a and e; p page,
+  g deeper, r regenerate).
+- **Visual questions:** every third question is about a figure on the skill's
+  pages, shown above the question, once Figures or Explain has looked at that
+  page.
+- **Photo answers:** "Add a photo of your work" sends a photo of a hand-drawn
+  answer (a Gantt chart, a tree, a trace) to be graded with your text.
+- **Continue from a Claude chat** (course page): paste a RESUME block to bring
+  its levels, review dates and misconceptions into the course.
+
 ## Scripts
 
 | Command | What it does |

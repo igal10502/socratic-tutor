@@ -179,6 +179,27 @@ const MODE_FAVOURS: Partial<Record<Mode, string[]>> = {
   cram: ['define', 'trace', 'state-table', 'fix-bug', 'big-o', 'edge-cases'],
 }
 
+// ---------- visual check questions (F-35) ----------
+
+/** Visual drills on a figure from the course pages, and the levels each fits. */
+export const VISUAL_DRILLS: Record<string, { levels: number[]; figures: string[] }> = {
+  'label-it': { levels: [1, 2], figures: ['diagram', 'photo', 'other', 'formula', 'code'] },
+  'read-the-chart': { levels: [1, 2, 3], figures: ['chart', 'table'] },
+  'predict-then-reveal': { levels: [2, 3, 4], figures: ['diagram', 'code', 'formula', 'table', 'other'] },
+  'spot-the-problem': { levels: [3, 4, 5], figures: ['diagram', 'chart', 'table', 'code', 'formula', 'other', 'photo'] },
+}
+
+/** Every third question is a visual one when a figure is at hand. */
+export const isVisualTurn = (asked: number) => asked % 3 === 2
+
+/** A visual drill for this figure kind at this level, rotating; null if none fits. */
+export function chooseVisualKind(targetLevel: number, figureKind: string, asked: number): string | null {
+  const fits = Object.entries(VISUAL_DRILLS)
+    .filter(([, d]) => d.levels.includes(targetLevel) && d.figures.includes(figureKind))
+    .map(([k]) => k)
+  return fits.length ? fits[asked % fits.length] : null
+}
+
 /** Level-5 drills are adversarial (subtle bug, breaking input, defended trade-off, proof). */
 export const isAdversarial = (kind: string) => DRILLS[5].includes(kind)
 

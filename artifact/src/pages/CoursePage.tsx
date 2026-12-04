@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useConfirm } from '../components/useConfirm.tsx'
 import { Bar } from '../components/Bar.tsx'
 import { button, Crumb, input, LoadError, Page, primaryButton, ReviewLink, TopBar, UsageNote } from '../components/Layout.tsx'
+import { ResumeImport } from '../components/ResumeImport.tsx'
 import { UploadDropzone } from '../components/UploadDropzone.tsx'
 import { ingestPdf } from '../ingest/index.ts'
 import { useApp } from '../lib/appContext.ts'
@@ -336,6 +337,12 @@ export default function CoursePage({ courseId }: { courseId: string }) {
             </ul>
           )}
         </section>
+
+        {course && (
+          <section className="mt-8">
+            <ResumeImport course={course} skills={skills} openMistakes={openMistakes} onDone={loaded.reload} />
+          </section>
+        )}
 
         {course && (
           <section className="mt-12 border-t border-slate-200 pt-6 dark:border-slate-800">

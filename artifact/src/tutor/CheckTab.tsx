@@ -8,6 +8,7 @@ import { Markdown } from '../components/Markdown.tsx'
 import { localDate } from '../lib/format.ts'
 import { DRILL_HELP, type ExplainTarget } from './calls.ts'
 import { isDue } from './engine.ts'
+import { skillMapText } from './summary.ts'
 import type { Check } from './useCheck.ts'
 import type { Failure } from './useStudy.ts'
 
@@ -56,8 +57,12 @@ interface Props {
   onExplainMissed: (t: ExplainTarget) => void
 }
 
+/** F-19 keyboard commands in the Check tab (not while typing an answer). */
+export const CHECK_KEYS = 'h hint · s skip · d draw · [ easier · ] harder · m map · n next · Ctrl+Enter submit'
+
 export function CheckTab({ check, onCite, pageHref, onExplainMissed }: Props) {
   const [draft, setDraft] = useState('')
+  const [showMap, setShowMap] = useState(false)
   if (!check.available) return <p className="text-sm text-slate-600 dark:text-slate-300">{check.reason}</p>
   const focus = check.skills.find((s) => s.slug === check.focus) ?? check.skills[0]
   const planned = check.plan ? check.skills.find((s) => s.slug === check.plan!.skillId) : null
@@ -70,8 +75,33 @@ export function CheckTab({ check, onCite, pageHref, onExplainMissed }: Props) {
     ? [...cram.ranked.map((id) => check.skills.find((s) => s.slug === id)!), ...check.skills.filter((s) => !cram.ranked.includes(s.slug))]
     : check.skills
 
+  const asking = check.phase === 'question'
+  const onKey = (e: React.KeyboardEvent) => {
+    const t = e.target as HTMLElement
+    if (t.closest('textarea, input, select') || e.ctrlKey || e.metaKey || e.altKey) return
+    const act: Record<string, (() => void) | undefined> = {
+      h: asking ? check.hint : undefined,
+      s: asking
+        ? () => {
+            setDraft('')
+            check.skip()
+          }
+        : undefined,
+      d: asking ? check.draw : undefined,
+      '[': asking ? check.easier : undefined,
+      ']': asking ? check.harder : undefined,
+      m: () => setShowMap((x) => !x),
+      n: check.phase === 'idle' || check.phase === 'result' ? () => (setDraft(''), check.next()) : undefined,
+    }
+    const f = act[e.key]
+    if (f) {
+      e.preventDefault()
+      f()
+    }
+  }
+
   return (
-    <div className="flex flex-col gap-4 text-sm">
+    <div className="flex flex-col gap-4 text-sm" onKeyDown={onKey}>
       <div className="flex flex-col gap-1.5">
         <label className="flex items-center gap-2">
           <span className="text-slate-500">Practise</span>
@@ -98,6 +128,20 @@ export function CheckTab({ check, onCite, pageHref, onExplainMissed }: Props) {
             {focus.level < 5 && focus.level + 1 <= 5 && ` · ${focus.streak} of 2 toward ${focus.level + 1}`}
           </span>
         </div>
+        <button type="button" className="self-start text-xs text-indigo-600 hover:underline dark:text-indigo-400" aria-expanded={showMap} onClick={() => setShowMap((x) => !x)} title="Show the skill map (m)">
+          {showMap ? 'Hide the skill map' : 'Skill map'}
+        </button>
+        {showMap && (
+          <pre className="overflow-x-auto rounded-md bg-slate-50 p-2 font-mono text-[11px] leading-snug dark:bg-slate-950" dir="auto" aria-label="Skill map">
+            {skillMapText({
+              course: { name: check.courseName, mode: check.mode, deadline: null },
+              skills: check.skills.map((s) => ({ slug: s.slug, name: s.name, level: s.level, review: s.review })),
+              openMistakes: check.mistakes.filter((m) => m.open).map((m) => ({ skill: m.skillSlug, misconception: m.misconception })),
+              nextFocus: focus.slug,
+              today,
+            })}
+          </pre>
+        )}
         {cram && (
           <p className="text-xs text-amber-800 dark:text-amber-300">
             Cram mode: high-yield subskills first (exam weight × gap to level 4), short exam-style questions.
@@ -125,8 +169,40 @@ export function CheckTab({ check, onCite, pageHref, onExplainMissed }: Props) {
               {check.plan.isReview ? `review · ${planned?.name ?? ''}` : `toward level ${check.plan.targetLevel}`}
             </span>
             {check.plan.adversarial && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">tricky</span>}
+            {planned && !check.plan.isReview && check.plan.targetLevel !== planned.level + 1 && (
+              <span className="rounded-full bg-sky-100 px-2 py-0.5 text-sky-900 dark:bg-sky-500/20 dark:text-sky-200" title="Above or below your next level: it doesn't count toward promotion">
+                {check.plan.targetLevel > planned.level + 1 ? 'harder' : 'easier'}
+              </span>
+            )}
           </div>
+          {check.figure && (
+            <figure className="flex flex-col gap-1">
+              <img src={check.figure.url} alt={`The ${check.figure.label} from page ${check.figure.page}`} className="max-h-64 w-full rounded border border-slate-200 object-contain dark:border-slate-700" />
+              <figcaption className="text-xs text-slate-500">
+                From{' '}
+                <button type="button" className="underline" onClick={() => onCite(check.figure!.page)}>
+                  p. {check.figure.page}
+                </button>{' '}
+                · {check.figure.label}
+              </figcaption>
+            </figure>
+          )}
           <Markdown text={check.question.question} onCite={onCite} pageHref={pageHref} />
+          {check.phase === 'question' && (
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              <button type="button" className={`${button} px-2 py-1 text-xs`} disabled={check.plan.targetLevel <= 1} onClick={check.easier} title="A fresh question one level easier ([)">
+                Easier
+              </button>
+              <button type="button" className={`${button} px-2 py-1 text-xs`} disabled={check.plan.targetLevel >= 5} onClick={check.harder} title="A fresh question one level harder (])">
+                Harder
+              </button>
+              <button type="button" className={`${button} px-2 py-1 text-xs`} disabled={check.drawing.status === 'running'} onClick={check.draw} title="A diagram or table of the question, without the answer (d)">
+                {check.drawing.status === 'running' ? 'Drawing…' : 'Draw it'}
+              </button>
+            </div>
+          )}
+          {check.drawing.text && <Markdown text={check.drawing.text} streaming={check.drawing.status === 'running'} onCite={onCite} pageHref={pageHref} />}
+          {check.drawing.error && <ErrorLine f={check.drawing.error} onRetry={check.draw} />}
 
           {check.hintRung > 0 && check.hintRung < 4 && (
             <ol className="flex flex-col gap-2" aria-label="Hints">
@@ -155,12 +231,19 @@ export function CheckTab({ check, onCite, pageHref, onExplainMissed }: Props) {
                 value={draft}
                 disabled={check.phase === 'grading'}
                 onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && draft.trim()) {
+                    e.preventDefault()
+                    check.submit(draft)
+                  }
+                }}
               />
+              <PhotoInput check={check} />
               {check.phase === 'grading' ? (
                 <Waiting label="Grading…" onStop={check.stop} />
               ) : (
                 <div className="flex flex-wrap gap-2">
-                  <button type="submit" className={primaryButton} disabled={!draft.trim()}>
+                  <button type="submit" className={primaryButton} disabled={!draft.trim() && !check.photo}>
                     Submit
                   </button>
                   <button
@@ -241,6 +324,8 @@ export function CheckTab({ check, onCite, pageHref, onExplainMissed }: Props) {
         </button>
       )}
 
+      <p className="text-[11px] text-slate-400">Keys: {CHECK_KEYS}</p>
+
       {open.length > 0 && (
         <section aria-label="Open misconceptions" className="border-t border-slate-200 pt-3 dark:border-slate-800">
           <h3 className="mb-2 text-xs font-semibold text-slate-500 uppercase">Open misconceptions · {focus.name}</h3>
@@ -284,6 +369,46 @@ function Verdict({ result, target }: { result: NonNullable<Check['result']>; tar
       {change && <p className="text-xs">{change}</p>}
       {result.misconception && <p className="text-xs">Logged misconception: {result.misconception}</p>}
       {result.cleared && <p className="text-xs">Misconception cleared: {result.cleared}</p>}
+    </div>
+  )
+}
+
+/** F-36: attach a photo of hand-drawn work (a Gantt chart, a tree, a trace on paper). */
+function PhotoInput({ check }: { check: Check }) {
+  const ref = useRef<HTMLInputElement>(null)
+  return (
+    <div className="flex flex-col gap-1.5">
+      {check.photo ? (
+        <div className="flex items-start gap-2">
+          <img src={check.photo.url} alt="Your photo" className="max-h-32 rounded border border-slate-200 dark:border-slate-700" />
+          <button type="button" className="text-xs text-slate-500 hover:text-red-600" disabled={check.phase === 'grading'} onClick={() => check.setPhoto(null)}>
+            Remove photo
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="self-start text-xs text-indigo-600 hover:underline disabled:opacity-50 dark:text-indigo-400"
+          disabled={check.phase === 'grading'}
+          onClick={() => ref.current?.click()}
+          title="Drew it on paper? Add a photo and Claude grades it with your text"
+        >
+          + Add a photo of your work
+        </button>
+      )}
+      {check.photoError && <span className="text-xs text-red-600">{check.photoError}</span>}
+      <input
+        ref={ref}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0] ?? null
+          e.target.value = ''
+          if (f) check.setPhoto(f)
+        }}
+      />
     </div>
   )
 }

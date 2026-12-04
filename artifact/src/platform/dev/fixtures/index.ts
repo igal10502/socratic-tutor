@@ -53,6 +53,7 @@ export const TEXT_FIXTURES: Record<string, string> = {
     '## 5 things most likely to cost points',
     '1. Forgetting that a new arrival joins the back of the queue.',
   ].join('\n'),
+  draw: ['The ready queue at t = 0 (mock):', '', '```mermaid', 'flowchart LR', '  P1["P1 (10 ms)"] --> P2["P2 (4 ms)"] --> P3["P3 (6 ms)"] --> CPU[CPU, q = 4 ms]', '```'].join('\n'),
   chat: 'Good question (mock). The quantum $q$ is the longest a process runs before it is preempted. [p.1]',
   pong: 'pong',
 }
@@ -147,6 +148,8 @@ export const JSON_FIXTURES: Record<string, JsonFixture> = {
   grade: (input: string) => {
     // Only the quoted answer (the JSON template after it also says "partial" and "wrong").
     const answer = (/User answer:\n"""\n([\s\S]*?)\n"""/.exec(input)?.[1] ?? '').toLowerCase()
+    if (input.includes('photo of their hand-drawn work') && !answer.includes('wrong'))
+      return { verdict: 'correct', feedback: 'I read your drawing: the Gantt chart is right, and P2 finishes at 8 ms. (mock)' }
     if (answer.includes('wrong'))
       return { verdict: 'wrong', misconception: 'thinks the shortest job runs first in round robin', feedback: 'Not quite: round robin serves processes in **arrival order**, one quantum each. (mock)' }
     if (answer.includes('partial')) return { verdict: 'partial', feedback: 'The order is right, but P2 finishes at 8 ms, not 4. (mock)' }

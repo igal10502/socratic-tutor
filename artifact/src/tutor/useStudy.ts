@@ -16,6 +16,7 @@ import {
   validateVision,
   visionCall,
   type CourseContext,
+  type ExplainAngle,
   type ExplainTarget,
   type PageContext,
   type VisionResult,
@@ -156,6 +157,7 @@ export interface ExplainRequest {
   target: ExplainTarget
   page: number
   deeper?: boolean
+  angle?: ExplainAngle
   regenerate?: boolean
 }
 
@@ -210,6 +212,7 @@ export function useExplain(doc: StudyDoc, vision: Vision, visionPage: number): E
           if (c.signal.aborted) throw CANCELLED
           const spec = explainCall(courseContext(doc, req.page), ctx, req.target, {
             deeper: req.deeper,
+            angle: req.angle,
             regenerate: req.regenerate,
             withImages,
           })

@@ -6,8 +6,10 @@ import { useApp } from '../lib/appContext.ts'
 import { localDate } from '../lib/format.ts'
 import { timeId, type Course, type Mistake, type Skill, type StudyDoc as DocRecord } from '../lib/model.ts'
 import type { PlatformError } from '../platform/types.ts'
-import { gradeCall, questionCall, validateGrade, validateQuestion, type CheckQuestion } from './calls.ts'
-import { applyGrade, cramPlan, defaultFocus, isAdversarial, nextQuestion, targetFor, type Change, type HintRung, type QuestionPlan, type SkillRef, type SkillState } from './engine.ts'
+import { pageAndCropJpeg } from '../pdf/render.ts'
+import { PhotoError, photoJpeg } from '../lib/photo.ts'
+import { drawCall, gradeCall, questionCall, validateGrade, validateQuestion, validateVision, type CheckQuestion, type Figure } from './calls.ts'
+import { applyGrade, chooseKind, chooseVisualKind, cramPlan, defaultFocus, isAdversarial, isVisualTurn, MAX_LEVEL, nextQuestion, targetFor, VISUAL_DRILLS, type Change, type HintRung, type QuestionPlan, type SkillRef, type SkillState } from './engine.ts'
 import { sessionSummary } from './summary.ts'
 import { courseContext, failure, readablePageText, type Failure, type StudyDoc } from './useStudy.ts'
 
@@ -37,6 +39,8 @@ export interface Check {
   /** Why the Check tab can't run (no course, no skill map). */
   reason: string | null
   skills: Skill[]
+  courseName: string
+  mode: Course['mode']
   focus: string | null
   setFocus(slug: string): void
   target: number
@@ -57,7 +61,19 @@ export interface Check {
   closeSummary(): void
   /** Focus a skill and ask its next question (one click, e.g. from the Review screen). */
   start(slug: string): void
-  next(focusOverride?: string): void
+  next(focusOverride?: string, target?: number): void
+  /** F-19: replace the current question with one a level harder or easier. */
+  harder(): void
+  easier(): void
+  /** F-19 "draw": a visual of the current question's setup, without the answer. */
+  drawing: { status: 'idle' | 'running' | 'done' | 'error'; text: string; error: Failure | null }
+  draw(): void
+  /** F-35: the figure a visual question is about (an object URL of the crop). */
+  figure: { url: string; page: number; label: string } | null
+  /** F-36: a photo of hand-drawn work sent with the answer. */
+  photo: { blob: Blob; url: string } | null
+  photoError: string | null
+  setPhoto(file: File | null): void
   hint(): void
   reveal(): void
   skip(): void
@@ -96,6 +112,23 @@ export function useCheck(
   const [mistakes, setMistakes] = useState<Mistake[]>([])
   const [stats, setStats] = useState<SessionStats>({ answered: 0, correct: 0, partial: 0, startLevels: {} })
   const [summary, setSummary] = useState<string | null>(null)
+  const [drawing, setDrawing] = useState<Check['drawing']>({ status: 'idle', text: '', error: null })
+  const [figure, setFigure] = useState<Check['figure']>(null)
+  useEffect(() => () => void (figure && URL.revokeObjectURL(figure.url)), [figure])
+  const [photo, setPhotoState] = useState<Check['photo']>(null)
+  const [photoError, setPhotoError] = useState<string | null>(null)
+  useEffect(() => () => void (photo && URL.revokeObjectURL(photo.url)), [photo])
+  const setPhoto = useCallback((file: File | null) => {
+    setPhotoError(null)
+    if (!file) {
+      setPhotoState(null)
+      return
+    }
+    photoJpeg(file).then(
+      (blob) => setPhotoState({ blob, url: URL.createObjectURL(blob) }),
+      (e) => setPhotoError(e instanceof PhotoError ? e.message : 'The photo could not be read.'),
+    )
+  }, [])
   /** The misconception the current question revisits. */
   const revisit = useRef<Mistake | null>(null)
   const session = useRef({
@@ -129,7 +162,7 @@ export function useCheck(
   const cram = mode === 'cram' ? cramPlan(refs) : null
   const reason = !course || !doc ? 'Add this document to a course to practise with check questions.' : skills.length === 0 ? 'Build the skill map first (Skills tab): check questions are per subskill.' : null
 
-  const next = useCallback((focusOverride?: string) => {
+  const next = useCallback((focusOverride?: string, target?: number) => {
     const focusId = focusOverride && skills.some((k) => k.slug === focusOverride) ? focusOverride : effectiveFocus
     if (reason || !focusId || !course || !doc) return
     const c = new AbortController()
@@ -150,7 +183,22 @@ export function useCheck(
       p.adversarial = isAdversarial(p.kind)
     }
     s.retry = null
+    if (target !== undefined) {
+      // Harder / easier: the same skill, one level up or down, as a fresh question.
+      p.targetLevel = Math.min(MAX_LEVEL, Math.max(1, target))
+      p.kind = chooseKind(p.targetLevel, mode, s.asked + 1, s.lastKind)
+      p.adversarial = isAdversarial(p.kind)
+      p.isReview = false
+    }
     const skill = skills.find((k) => k.slug === p.skillId)!
+    setDrawing({ status: 'idle', text: '', error: null })
+    setFigure(null)
+    setPhotoState(null)
+    setPhotoError(null)
+    // F-35: every third question (or a retry of a visual one) is about a figure, if
+    // the vision pass found one on this skill's pages here.
+    const retriedVisual = p.kind in VISUAL_DRILLS
+    const wantVisual = tutor.canSendImages() && target === undefined && (isVisualTurn(s.asked) || retriedVisual)
     // Revisit the oldest open misconception on this skill (F-16).
     revisit.current = [...mistakes].filter((m) => m.open && m.skillSlug === skill.slug).sort((a, b) => a.at - b.at)[0] ?? null
     setSummary(null)
@@ -167,6 +215,31 @@ export function useCheck(
         const pagesHere = nums.length ? nums : [page]
         const texts = await Promise.all(pagesHere.map(async (n): Promise<[number, string]> => [n, await readablePageText(study, n)]))
         if (c.signal.aborted) throw CANCELLED
+        let visual: { n: number; f: Figure } | null = null
+        let images: Blob[] = []
+        if (wantVisual) {
+          const found: Array<{ n: number; f: Figure }> = []
+          for (const n of pagesHere) {
+            const rec = await repo.getPage(doc.id, n).catch(() => null)
+            for (const f of validateVision(rec?.vision)?.figures ?? []) if (f.bbox) found.push({ n, f })
+          }
+          const pick = found.length ? found[s.asked % found.length] : null
+          const kind = pick ? (retriedVisual ? p.kind : chooseVisualKind(p.targetLevel, pick.f.kind, s.asked)) : null
+          if (pick && kind) {
+            visual = pick
+            p.kind = kind
+            p.adversarial = p.targetLevel === MAX_LEVEL
+            images = await pageAndCropJpeg(study.pdf, pick.n, pick.f.bbox)
+            setPlan({ ...p })
+            setFigure({ url: URL.createObjectURL(images[1] ?? images[0]), page: pick.n, label: `${pick.f.kind}${pick.f.caption ? `: ${pick.f.caption}` : ''}` })
+          } else if (retriedVisual) {
+            // No figure to retry on: fall back to a regular drill.
+            p.kind = chooseKind(p.targetLevel, mode, s.asked, s.lastKind)
+            p.adversarial = isAdversarial(p.kind)
+            setPlan({ ...p })
+          }
+        }
+        if (c.signal.aborted) throw CANCELLED
         const spec = questionCall(courseContext(study, pagesHere[0]), {
           skill: skill.name,
           level: skill.level,
@@ -179,8 +252,9 @@ export function useCheck(
           asked: s.askedBySkill[skill.slug] ?? [],
           misconceptions: mistakes.filter((m) => m.open && m.skillSlug === skill.slug).map((m) => m.misconception),
           revisit: revisit.current?.misconception ?? null,
+          figure: visual ? { page: visual.n, kind: visual.f.kind, caption: visual.f.caption, whatItShows: visual.f.whatItShows } : null,
         })
-        const q = validateQuestion(await tutor.runJson(spec, { signal: c.signal }))
+        const q = validateQuestion(await tutor.runJson(spec, { signal: c.signal, images }))
         if (!q) throw { code: 'invalid_json', message: 'question reply had the wrong shape' } satisfies PlatformError
         s.askedBySkill[skill.slug] = [...(s.askedBySkill[skill.slug] ?? []), q.question].slice(-6)
         setQuestion(q)
@@ -191,7 +265,7 @@ export function useCheck(
         if (f.action !== 'idle') setError(f)
       }
     })()
-  }, [reason, effectiveFocus, course, doc, refs, mode, mistakes, skills, page, study, tutor])
+  }, [reason, effectiveFocus, course, doc, refs, mode, mistakes, skills, page, study, tutor, repo])
 
   /** Apply an outcome through the engine and save the skill, the attempt and any misconception. */
   const record = useCallback(
@@ -269,7 +343,7 @@ export function useCheck(
 
   const submit = useCallback(
     (given: string) => {
-      if (!plan || !question || !given.trim()) return
+      if (!plan || !question || (!given.trim() && !photo)) return
       const skill = skills.find((k) => k.slug === plan.skillId)
       if (!skill) return
       setAnswer(given)
@@ -287,10 +361,12 @@ export function useCheck(
             rubric: question.rubric,
             answer: given,
             hintsUsed: hintRung,
+            photo: !!photo,
           })
-          const g = validateGrade(await tutor.runJson(spec, { signal: c.signal }))
+          const g = validateGrade(await tutor.runJson(spec, { signal: c.signal, images: photo ? [photo.blob] : undefined }))
           if (!g) throw { code: 'invalid_json', message: 'grade reply had the wrong shape' } satisfies PlatformError
-          await record(g.verdict, g.feedback, g.misconception, given)
+          // The photo itself is not stored; the attempt notes that there was one.
+          await record(g.verdict, g.feedback, g.misconception, photo ? `${given}\n[photo of hand-drawn work]`.trim() : given)
         } catch (e) {
           const f = failure(e)
           setPhase('question') // keep the answer; the user can submit again
@@ -298,13 +374,15 @@ export function useCheck(
         }
       })()
     },
-    [plan, question, skills, study, page, hintRung, tutor, record],
+    [plan, question, skills, study, page, hintRung, tutor, record, photo],
   )
 
   return {
     available: !reason,
     reason,
     skills,
+    courseName: course?.name ?? '',
+    mode,
     focus: effectiveFocus,
     setFocus,
     target: targetFor(mode),
@@ -341,6 +419,36 @@ export function useCheck(
       setPlan(null)
     },
     closeSummary: () => setSummary(null),
+    harder: () => {
+      if (plan && plan.targetLevel < MAX_LEVEL) next(plan.skillId, plan.targetLevel + 1)
+    },
+    easier: () => {
+      if (plan && plan.targetLevel > 1) next(plan.skillId, plan.targetLevel - 1)
+    },
+    figure,
+    photo,
+    photoError,
+    setPhoto,
+    drawing,
+    draw: () => {
+      if (!question || !plan) return
+      const skill = skills.find((k) => k.slug === plan.skillId)
+      const c = new AbortController()
+      ctl.current = c
+      setDrawing({ status: 'running', text: '', error: null })
+      void tutor
+        .run(drawCall(courseContext(study, page), { skill: skill?.name ?? '', question: question.question }), {
+          signal: c.signal,
+          onText: (text) => setDrawing({ status: 'running', text, error: null }),
+        })
+        .then(
+          (r) => setDrawing({ status: 'done', text: r.text, error: null }),
+          (e) => {
+            const f = failure(e)
+            setDrawing({ status: f.action === 'idle' ? 'idle' : 'error', text: '', error: f.action === 'idle' ? null : f })
+          },
+        )
+    },
     start: (slug) => {
       setFocus(slug)
       next(slug)

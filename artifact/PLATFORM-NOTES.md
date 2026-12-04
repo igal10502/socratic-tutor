@@ -404,15 +404,52 @@ on the same page. This was the last A1 "Done when" item.
   (`4d8c660`): touch highlights on a phone, the Copy buttons, a real final
   assessment and study aids all work.
 
+## A6: the remaining spec items (user request, 4 December 2026)
+
+- **D-55 Commands (F-19).** The Check tab has Easier / Harder (a fresh question
+  one level down or up on the same skill: it doesn't count toward promotion and
+  says so), Draw it (one quick, cached call: a diagram or table of the
+  question's setup, without the answer) and Skill map (the text map). Explain has
+  Explain differently and Another example (uncached variants of the same
+  request) next to Regenerate and Go deeper. Keys, active while focus is in the
+  tutor pane and not in a text box: Check: h hint, s skip, d draw, [ easier,
+  ] harder, m map, n next, Ctrl+Enter submit. Explain: p page, a differently,
+  e example, g deeper, r regenerate. None clash with the reader's keys.
+- **D-56 Visual check questions (F-35).** Every third question, if the vision
+  pass already found a figure on the skill's pages in this document, the
+  question is about that figure. The drill depends on the figure and the level:
+  label it (1-2), read the chart (charts and tables, 1-3), predict then reveal
+  (2-4), spot the problem (3-5; adversarial at level 5). The question call gets
+  the page and the crop, and the user sees the crop above the question. A retry
+  after a miss keeps the visual drill. No figure found means a normal question,
+  and no extra call is made to look for one.
+- **D-57 Photo answers (F-36).** "Add a photo of your work" (camera on phones)
+  attaches one image, shrunk to 1600 px JPEG in the browser. The grade call then
+  uses the default tier (better at handwriting), says the photo is part of the
+  answer, and asks Claude to name any unreadable part. A photo alone can be
+  submitted. The photo is not stored; the attempt notes that there was one.
+- **D-58 RESUME import (F-26).** "Continue from a Claude chat" on the course
+  page reads a pasted RESUME block (from a chat reply or the End session
+  summary), shows what it will change, then imports it: levels set as given
+  (new subskills are added without pages), review dates from the block, the
+  misconceptions logged on the next-focus subskill, the course mode and exam
+  date, and the two strongest imported subskills due for a quick review today,
+  so a question or two confirms the levels (skill: "pasting a resume block").
+  This is the one place levels are set from outside the engine: it restores a
+  state the user brings, and the review checks it.
+- **Checked in the dev mock (4 December 2026):** the third Process states
+  question was a "predict then reveal" question on the figure from page 4, with
+  the crop shown. Harder gave a level-4 question marked "harder", Easier went
+  back to level 3, Draw it drew a Mermaid diagram, and m toggled the map. A
+  3000×2000 photo was sent at 1600×1067, graded "I read your drawing", and
+  promoted the skill 2 → 3. Explain differently and Another example (the e key)
+  were labelled in the explanation title. A pasted RESUME block showed its
+  preview and imported levels, a new subskill, a misconception, exam mode and
+  the date.
+
 ## Still open
 
-- Everything listed earlier is built and checked on claude.ai. Not built yet
-  (never on that list, and none of them blocks a phase):
-  - F-36: grading a photo of a hand-drawn answer with vision.
-  - F-19 in part: buttons for harder / easier, draw and another example (hint,
-    skip, deeper and regenerate exist).
-  - F-35 in part: dedicated visual check questions (predict-then-reveal, label
-    it); the assessment has one visual question.
-  - F-26 in part: the RESUME block is exported, not imported.
-  - P2: F-24 and F-37 step-through tracers, F-25 semantic search.
-  - F-27 Docker and CI were dropped for this edition (SPEC.md 5).
+- A6 on claude.ai: one visual question, one photo answer (from a phone camera)
+  and one RESUME import from a real chat.
+- Not built: P2 step-through tracers (F-24, F-37) and semantic search (F-25).
+  F-27 Docker and CI were dropped for this edition (SPEC.md 5).
