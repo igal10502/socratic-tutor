@@ -400,7 +400,19 @@ on the same page. This was the last A1 "Done when" item.
   the practice problems were saved as a 1-page PDF in the course. The study aids
   page worked at 375 px.
 
+- **4 December 2026, claude.ai:** the user ran the published artifact
+  (`4d8c660`): touch highlights on a phone, the Copy buttons, a real final
+  assessment and study aids all work.
+
 ## Still open
 
-- A5 on claude.ai: whether a highlight drawn on a phone (touch selection) and
-  the Copy buttons behave there, and one real assessment and set of study aids.
+- Everything listed earlier is built and checked on claude.ai. Not built yet
+  (never on that list, and none of them blocks a phase):
+  - F-36: grading a photo of a hand-drawn answer with vision.
+  - F-19 in part: buttons for harder / easier, draw and another example (hint,
+    skip, deeper and regenerate exist).
+  - F-35 in part: dedicated visual check questions (predict-then-reveal, label
+    it); the assessment has one visual question.
+  - F-26 in part: the RESUME block is exported, not imported.
+  - P2: F-24 and F-37 step-through tracers, F-25 semantic search.
+  - F-27 Docker and CI were dropped for this edition (SPEC.md 5).
