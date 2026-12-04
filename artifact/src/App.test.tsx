@@ -20,7 +20,7 @@ describe('App', () => {
   it('shows an empty library with the usage note and the dev panel', async () => {
     render(<App platform={await make()} />)
     expect(await screen.findByText(/No courses yet/)).toBeInTheDocument()
-    expect(screen.getByText('Tutor uses your Claude plan')).toBeInTheDocument()
+    expect(screen.getByText(/Tutor uses your Claude plan · 0 calls this session/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Dev mock' })).toBeInTheDocument()
   })
 

@@ -35,7 +35,6 @@ export function DevPanel({ platform }: { platform: DevPlatform }) {
 
   async function ask() {
     ctl.current = new AbortController()
-    platform.dev.failNext(force || null, force === 'rate_limited' ? { reason: 'usage_limit' } : undefined)
     setBusy(true)
     setNote('')
     setOut('Thinking…')
@@ -48,6 +47,7 @@ export function DevPanel({ platform }: { platform: DevPlatform }) {
       setNote(action === 'idle' ? 'Stopped.' : `${err.code} → ${action}: ${describeError(err)}`)
     } finally {
       setBusy(false)
+      setForce('') // the armed failure is one-shot
     }
   }
 
@@ -88,7 +88,16 @@ export function DevPanel({ platform }: { platform: DevPlatform }) {
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <label>
               Next call fails with{' '}
-              <select value={force} onChange={(e) => setForce(e.target.value)} className="border">
+              <select
+                value={force}
+                onChange={(e) => {
+                  // Arms the next call the app makes (any tutor button, or Test ask).
+                  const code = e.target.value
+                  setForce(code)
+                  platform.dev.failNext(code || null, code === 'rate_limited' ? { reason: 'usage_limit' } : undefined)
+                }}
+                className="border"
+              >
                 <option value="">(no error)</option>
                 {FORCEABLE.map((c) => (
                   <option key={c}>{c}</option>

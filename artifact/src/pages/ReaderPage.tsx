@@ -2,7 +2,8 @@
 // bytes come from Platform.files (or memory for an unsaved PDF), pdf.js renders in
 // the page through react-pdf, the page lives in the hash (#doc-<id>-p<n>), search
 // runs on an in-memory index, thumbnails render lazily, and the stored-image view is
-// gone (pages are rendered on demand).
+// gone (pages are rendered on demand). A2 adds the skill map (sidebar), the tutor
+// pane (right) and figure overlays.
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Page as PdfPage } from 'react-pdf'
@@ -14,16 +15,21 @@ import { useApp } from '../lib/appContext.ts'
 import { errorText, useLoad } from '../lib/load.ts'
 import { clamp } from '../lib/format.ts'
 import { getLocalPdf } from '../lib/localPdf.ts'
-import type { Course, OutlineItem, StudyDoc } from '../lib/model.ts'
+import type { Course, OutlineItem, Skill, StudyDoc } from '../lib/model.ts'
 import { activeOutlineIndex, readPref, stepZoom, writePref } from '../lib/reader.ts'
 import { navigate, routeHash } from '../lib/router.ts'
 import { loadPdf } from '../pdf/pdfjs.ts'
 import { getIndex, primeIndex } from '../search/docIndex.ts'
 import type { SearchHit } from '../search/index.ts'
+import type { Figure } from '../tutor/calls.ts'
+import { FigureOverlay } from '../tutor/FigureOverlay.tsx'
+import { SkillPanel } from '../tutor/SkillPanel.tsx'
+import { TutorPane, type TutorTab } from '../tutor/TutorPane.tsx'
+import { useChat, useExplain, useVision, type StudyDoc as Study } from '../tutor/useStudy.ts'
 import { OpenWithoutSaving } from './LibraryPage.tsx'
 
 const SAVE_DELAY_MS = 600
-type Tab = 'outline' | 'pages' | 'search'
+type Tab = 'outline' | 'pages' | 'search' | 'skills'
 
 function useElementWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null)
@@ -215,7 +221,7 @@ function SearchPanel({
 }
 
 interface ReaderSource {
-  /** Search-index cache key. */
+  /** Search-index cache key (doc id + asset, or local:<name>). */
   indexKey: string
   filename: string
   bytes: ArrayBuffer
@@ -225,20 +231,20 @@ interface ReaderSource {
   crumbs: Array<{ label: string; to?: string }>
   page: number
   go: (page: number) => void
+  /** href of a page of this PDF, for [p.N] citations. */
+  hrefFor: (page: number) => string
   /** Called once the page has stayed put for a moment (F-13). */
   onSettle?: (page: number) => void
   notice?: string
+  /** A saved document and its course (skill map, stored vision results). */
+  saved?: { doc: StudyDoc; course: Course; onDoc: (d: StudyDoc) => void }
 }
 
+/** Loads the PDF, then hands over to the study view. */
 function Reader(src: ReaderSource) {
-  const { bytes, go } = src
+  const { bytes } = src
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [pdfError, setPdfError] = useState<string | null>(null)
-  const [tab, setTab] = useState<Tab>(() => readPref('reader.tab', 'outline', ['outline', 'pages', 'search']))
-  const [zoom, setZoom] = useState(1)
-  const [sidebar, setSidebar] = useState(true)
-  const [mainRef, mainWidth] = useElementWidth<HTMLDivElement>()
-  const searchInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let alive = true
@@ -254,18 +260,87 @@ function Reader(src: ReaderSource) {
     }
   }, [bytes])
 
-  const pageCount = pdf?.numPages ?? 1
+  if (!pdf)
+    return (
+      <Page>
+        <TopBar>
+          {src.crumbs.map((c, i) => (
+            <Crumb key={i} to={c.to}>
+              {c.label}
+            </Crumb>
+          ))}
+        </TopBar>
+        {pdfError ? <LoadError message={`Could not open this PDF: ${pdfError}`} /> : <p className="p-8 text-slate-500">Opening PDF…</p>}
+      </Page>
+    )
+  return <ReaderView {...src} pdf={pdf} />
+}
+
+/** Remembers the last text the user selected on the page (clicking a button can clear it). */
+function usePageSelection(root: RefObject<HTMLElement | null>) {
+  const last = useRef('')
+  useEffect(() => {
+    const onChange = () => {
+      const sel = document.getSelection()
+      const text = sel?.toString().trim() ?? ''
+      if (text && sel?.anchorNode && root.current?.contains(sel.anchorNode)) last.current = text
+    }
+    document.addEventListener('selectionchange', onChange)
+    return () => document.removeEventListener('selectionchange', onChange)
+  }, [root])
+  return useCallback(() => {
+    const sel = document.getSelection()
+    const now = sel?.toString().trim() ?? ''
+    if (now && sel?.anchorNode && root.current?.contains(sel.anchorNode)) return now
+    return last.current
+  }, [root])
+}
+
+function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
+  const { pdf, bytes, go, saved } = src
+  const { repo, platform } = useApp()
+  const tabs: Tab[] = saved ? ['outline', 'pages', 'search', 'skills'] : ['outline', 'pages', 'search']
+  const [tab, setTab] = useState<Tab>(() => readPref('reader.tab', 'outline', tabs))
+  const [zoom, setZoom] = useState(1)
+  const [sidebar, setSidebar] = useState(true)
+  const [tutorOpen, setTutorOpen] = useState(() => platform.capabilities.sample.available && readPref('reader.tutor', 'open', ['open', 'closed']) === 'open')
+  const [tutorTab, setTutorTab] = useState<TutorTab>('explain')
+  const [showFigures, setShowFigures] = useState(false)
+  const [mainRef, mainWidth] = useElementWidth<HTMLDivElement>()
+  const pageRef = useRef<HTMLDivElement>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const getSelection = usePageSelection(pageRef)
+
+  const pageCount = pdf.numPages
   const page = clamp(src.page, 1, pageCount)
   useEffect(() => {
-    if (pdf && src.page !== page) go(page)
-  }, [pdf, src.page, page, go])
+    if (src.page !== page) go(page)
+  }, [src.page, page, go])
 
   const onSettle = src.onSettle
   useEffect(() => {
-    if (!pdf || !onSettle) return
+    if (!onSettle) return
     const t = setTimeout(() => onSettle(page), SAVE_DELAY_MS)
     return () => clearTimeout(t)
-  }, [pdf, page, onSettle])
+  }, [page, onSettle])
+
+  // The course skill map (saved documents only).
+  const courseId = saved?.course.id
+  const loadedSkills = useLoad(`skills-${courseId ?? 'none'}`, () => (courseId ? repo.listSkills(courseId) : Promise.resolve([])))
+  const [skills, setSkills] = useState<Skill[]>([])
+  const [seenSkills, setSeenSkills] = useState<Skill[] | undefined>(undefined)
+  if (loadedSkills.data && loadedSkills.data !== seenSkills) {
+    setSeenSkills(loadedSkills.data)
+    setSkills(loadedSkills.data)
+  }
+
+  const study: Study = useMemo(
+    () => ({ key: src.indexKey, docId: saved?.doc.id ?? null, name: src.filename, pdf, course: saved?.course ?? null, skills }),
+    [src.indexKey, saved?.doc.id, saved?.course, src.filename, pdf, skills],
+  )
+  const vision = useVision(study, page)
+  const explain = useExplain(study, vision, page)
+  const chat = useChat(study, vision, page)
 
   const goClamped = useCallback((p: number) => go(clamp(p, 1, pageCount)), [go, pageCount])
   const zoomBy = useCallback((dir: 1 | -1) => setZoom((z) => stepZoom(z, dir)), [])
@@ -274,8 +349,17 @@ function Reader(src: ReaderSource) {
     setTab('search')
     setTimeout(() => searchInputRef.current?.focus(), 0)
   }, [])
+  const explainFigure = useCallback(
+    (f: Figure) => {
+      setTutorOpen(true)
+      setTutorTab('explain')
+      explain.start({ target: { kind: 'figure', figure: f }, page })
+    },
+    [explain, page],
+  )
 
   useEffect(() => writePref('reader.tab', tab), [tab])
+  useEffect(() => writePref('reader.tutor', tutorOpen ? 'open' : 'closed'), [tutorOpen])
 
   // Keyboard navigation (same keys as frontend/).
   useEffect(() => {
@@ -317,6 +401,10 @@ function Reader(src: ReaderSource) {
 
   const pageWidth = Math.max(200, Math.floor((mainWidth - 48) * zoom))
   const visual = useMemo(() => new Set(src.visualPages), [src.visualPages])
+  const figuresHere = vision.result?.figures.filter((f) => f.bbox) ?? []
+  const tutorAvailable = platform.capabilities.sample.available
+  // "Figures" on visual-heavy pages, or wherever the vision pass found some (SPEC.md 9).
+  const figuresButton = tutorAvailable && (visual.has(page) || figuresHere.length > 0)
 
   return (
     <div className="flex h-screen flex-col bg-slate-50 text-[15px] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -332,7 +420,7 @@ function Reader(src: ReaderSource) {
           <button type="button" className={button} onClick={() => setSidebar((s) => !s)} aria-pressed={sidebar}>
             Sidebar
           </button>
-          <button type="button" className={button} onClick={() => goClamped(page - 1)} disabled={!pdf || page <= 1} aria-label="Previous page">
+          <button type="button" className={button} onClick={() => goClamped(page - 1)} disabled={page <= 1} aria-label="Previous page">
             ‹
           </button>
           <label className="flex items-center gap-1">
@@ -350,15 +438,9 @@ function Reader(src: ReaderSource) {
                 }
               }}
             />
-            <span className="text-slate-500">/ {pdf ? pageCount : '–'}</span>
+            <span className="text-slate-500">/ {pageCount}</span>
           </label>
-          <button
-            type="button"
-            className={button}
-            onClick={() => goClamped(page + 1)}
-            disabled={!pdf || page >= pageCount}
-            aria-label="Next page"
-          >
+          <button type="button" className={button} onClick={() => goClamped(page + 1)} disabled={page >= pageCount} aria-label="Next page">
             ›
           </button>
           <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" />
@@ -371,6 +453,29 @@ function Reader(src: ReaderSource) {
           <button type="button" className={button} onClick={() => zoomBy(1)} aria-label="Zoom in">
             +
           </button>
+          {figuresButton && (
+            <button
+              type="button"
+              className={button}
+              aria-pressed={showFigures && figuresHere.length > 0}
+              disabled={vision.status === 'running' || vision.status === 'loading'}
+              title={vision.status === 'ready' ? 'Show the figures found on this page' : 'Find the figures on this page (asks Claude)'}
+              onClick={() => {
+                if (vision.status === 'ready') setShowFigures((s) => !s)
+                else
+                  void vision.run().then((r) => {
+                    if (r) setShowFigures(true)
+                  })
+              }}
+            >
+              {vision.status === 'running' ? 'Finding…' : 'Figures'}
+            </button>
+          )}
+          {tutorAvailable && (
+            <button type="button" className={button} onClick={() => setTutorOpen((o) => !o)} aria-pressed={tutorOpen}>
+              Tutor
+            </button>
+          )}
         </div>
       </TopBar>
       {src.notice && (
@@ -378,19 +483,24 @@ function Reader(src: ReaderSource) {
           {src.notice}
         </div>
       )}
+      {!tutorAvailable && (
+        <div className="border-b border-slate-200 px-4 py-1.5 text-sm text-slate-600 dark:border-slate-800 dark:text-slate-300">
+          {platform.capabilities.sample.reason}
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1">
         {sidebar && (
           <aside className="flex w-72 shrink-0 flex-col border-e border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
             <div role="tablist" className="flex border-b border-slate-200 text-sm dark:border-slate-800">
-              {(['outline', 'pages', 'search'] as const).map((t) => (
+              {tabs.map((t) => (
                 <button
                   key={t}
                   role="tab"
                   type="button"
                   aria-selected={tab === t}
                   onClick={() => (t === 'search' ? openSearch() : setTab(t))}
-                  className={`flex-1 px-3 py-2 capitalize ${
+                  className={`flex-1 px-2 py-2 capitalize ${
                     tab === t ? 'border-b-2 border-indigo-500 font-medium' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
                 >
@@ -400,9 +510,22 @@ function Reader(src: ReaderSource) {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
               {tab === 'outline' && <OutlinePanel outline={src.outline} page={page} onGo={goClamped} pending={src.outlinePending} />}
-              {tab === 'pages' && pdf && <PagesPanel pdf={pdf} page={page} visualPages={visual} onGo={goClamped} />}
+              {tab === 'pages' && <PagesPanel pdf={pdf} page={page} visualPages={visual} onGo={goClamped} />}
               {tab === 'search' && (
                 <SearchPanel indexKey={src.indexKey} bytes={bytes} filename={src.filename} onGo={goClamped} inputRef={searchInputRef} />
+              )}
+              {tab === 'skills' && saved && (
+                <SkillPanel
+                  study={study}
+                  doc={saved.doc}
+                  course={saved.course}
+                  bytes={bytes}
+                  skills={skills}
+                  onSkills={setSkills}
+                  onDoc={saved.onDoc}
+                  onGo={goClamped}
+                  page={page}
+                />
               )}
             </div>
           </aside>
@@ -410,11 +533,9 @@ function Reader(src: ReaderSource) {
 
         <main ref={mainRef} className="min-w-0 flex-1 overflow-auto" aria-label="Page view">
           <div className="flex justify-center p-6" style={{ minWidth: pageWidth + 48 }}>
-            {pdfError && <LoadError message={`Could not open this PDF: ${pdfError}`} />}
-            {!pdf && !pdfError && <p className="p-8 text-slate-500">Opening PDF…</p>}
-            {pdf && (
-              // react-pdf suspends while it loads its own parts; a boundary here keeps the
-              // reader (and its open PDF) mounted instead of the whole app.
+            <div ref={pageRef} className="relative">
+              {/* react-pdf suspends while it loads its own parts; a boundary here keeps
+                  the reader (and its open PDF) mounted instead of the whole app. */}
               <Suspense fallback={<div style={{ width: pageWidth, height: pageWidth * 0.7 }} className="bg-white" />}>
                 <PdfPage
                   pdf={pdf}
@@ -427,9 +548,25 @@ function Reader(src: ReaderSource) {
                   error={<p className="p-8 text-red-600">Could not render this page.</p>}
                 />
               </Suspense>
-            )}
+              {showFigures && figuresHere.length > 0 && <FigureOverlay figures={figuresHere} onExplain={explainFigure} />}
+            </div>
           </div>
         </main>
+
+        {tutorAvailable && tutorOpen && (
+          <TutorPane
+            page={page}
+            tab={tutorTab}
+            onTab={setTutorTab}
+            explain={explain}
+            vision={vision}
+            chat={chat}
+            getSelection={getSelection}
+            onCite={goClamped}
+            pageHref={src.hrefFor}
+            onShowFigures={() => setShowFigures(true)}
+          />
+        )}
       </div>
     </div>
   )
@@ -441,33 +578,44 @@ export function DocReader({ id, page }: { id: string; page: number }) {
   const [phase, setPhase] = useState('Loading document…')
   const loaded = useLoad(`doc-${id}`, async () => {
     setPhase('Loading document…')
-    const doc = await repo.getDoc(id)
-    if (!doc) return null
+    const found = await repo.getDoc(id)
+    if (!found) return null
+    // Record the open (one write per open); the row is kept current for page saves.
+    const doc = { ...found, lastOpenedAt: Date.now() }
+    repo.saveDoc(doc).catch(() => undefined)
     const course: Course | null = await repo.getCourse(doc.courseId).catch(() => null)
     setPhase('Loading PDF…')
     const bytes = await platform.files.load(doc.assetId)
     return { doc, course, bytes }
   })
   const docRef = useRef<StudyDoc | null>(null)
-
-  // Record the open once, and keep the latest row for page saves.
+  const [doc, setDoc] = useState<StudyDoc | null>(null)
+  const [seen, setSeen] = useState<typeof loaded.data>(undefined)
+  if (loaded.data && loaded.data !== seen) {
+    setSeen(loaded.data)
+    setDoc(loaded.data.doc)
+  }
   useEffect(() => {
-    const d = loaded.data?.doc
-    if (!d) return
-    docRef.current = { ...d, lastOpenedAt: Date.now() }
-    repo.saveDoc(docRef.current).catch(() => undefined)
-  }, [loaded.data, repo])
+    docRef.current = doc
+  }, [doc])
 
   const go = useCallback((p: number) => navigate({ name: 'doc', id, page: p }), [id])
+  const hrefFor = useCallback((p: number) => routeHash({ name: 'doc', id, page: p }), [id])
   const onSettle = useCallback(
     (p: number) => {
       const d = docRef.current
       if (!d || d.lastPage === p) return
-      docRef.current = { ...d, lastPage: p }
-      repo.saveDoc(docRef.current).catch(() => undefined) // F-13; the store skips unchanged writes
+      const next = { ...d, lastPage: p }
+      docRef.current = next
+      setDoc(next)
+      repo.saveDoc(next).catch(() => undefined) // F-13; the store skips unchanged writes
     },
     [repo],
   )
+  const onDoc = useCallback((d: StudyDoc) => {
+    docRef.current = d
+    setDoc(d)
+  }, [])
 
   if (loaded.error)
     return (
@@ -485,7 +633,7 @@ export function DocReader({ id, page }: { id: string; page: number }) {
         </p>
       </Page>
     )
-  if (loaded.data === null)
+  if (loaded.data === null || !doc)
     return (
       <Page>
         <TopBar />
@@ -497,7 +645,7 @@ export function DocReader({ id, page }: { id: string; page: number }) {
         </p>
       </Page>
     )
-  const { doc, course, bytes } = loaded.data
+  const { course, bytes } = loaded.data
   return (
     <Reader
       key={doc.id}
@@ -510,7 +658,9 @@ export function DocReader({ id, page }: { id: string; page: number }) {
       crumbs={[...(course ? [{ label: course.name, to: routeHash({ name: 'course', id: course.id }) }] : []), { label: doc.filename }]}
       page={page}
       go={go}
+      hrefFor={hrefFor}
       onSettle={onSettle}
+      saved={course ? { doc, course, onDoc } : undefined}
     />
   )
 }
@@ -534,6 +684,7 @@ export function LocalReader({ page }: { page: number }) {
     }
   }, [local])
   const go = useCallback((p: number) => navigate({ name: 'read', page: p }), [])
+  const hrefFor = useCallback((p: number) => routeHash({ name: 'read', page: p }), [])
   if (!local)
     return (
       <Page>
@@ -556,6 +707,7 @@ export function LocalReader({ page }: { page: number }) {
       crumbs={[{ label: local.name }]}
       page={page}
       go={go}
+      hrefFor={hrefFor}
       notice="Not saved: this PDF closes when the page reloads."
     />
   )

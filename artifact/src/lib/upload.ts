@@ -117,6 +117,8 @@ export async function addPdfs(
  */
 export async function deleteDocument(deps: { platform: Platform; repo: Repo }, doc: StudyDoc): Promise<void> {
   await deps.repo.deleteDoc(doc.id)
+  // Cached page results go with it (best effort: orphans are invisible and harmless).
+  for (const key of await deps.repo.listPageKeys(doc.id).catch(() => [])) await deps.repo.deleteKey(key).catch(() => undefined)
   if (doc.assetId) await deps.platform.files.delete(doc.assetId).catch(() => undefined)
 }
 

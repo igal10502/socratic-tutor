@@ -42,10 +42,62 @@ export interface StudyDoc {
   lastPage: number
   createdAt: number
   lastOpenedAt: number | null
+  /** PROMPT_VERSION.skillMap of the last skill map built from this document, if any. */
+  skillMapVersion?: string
+}
+
+/** A pointer to one page of one document. */
+export interface PageRef {
+  doc: string
+  n: number
+}
+
+/** One subskill of a course's skill map (SPEC.md 8). Levels are set only by code (A3). */
+export interface Skill {
+  /** Key suffix: `skill_<courseId>_<slug>`. */
+  slug: string
+  courseId: string
+  name: string
+  parent: string | null
+  pages: PageRef[]
+  level: number
+  streak: number
+  failsByKind: Record<string, number>
+  updatedAt: number
+}
+
+/** Cached per-page results (D-12: written only when there is something to store). */
+export interface PageRecord {
+  docId: string
+  n: number
+  /** Call (a) result, validated; see tutor/calls.ts. */
+  vision: unknown
+  promptVersion: string
 }
 
 export const courseKey = (id: string) => `course_${id}`
 export const docKey = (id: string) => `doc_${id}`
+export const skillKey = (courseId: string, slug: string) => `skill_${courseId}_${slug}`
+export const pageKey = (docId: string, n: number) => `page_${docId}_${n}`
+
+/**
+ * A key-safe slug for a skill name: ASCII letters/digits/hyphens, plus a short hash
+ * so names in other scripts (Hebrew) and near-duplicates stay distinct and stable.
+ */
+export function skillSlug(name: string): string {
+  const norm = name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ')
+  let h = 0x811c9dc5
+  for (const ch of norm) {
+    h ^= ch.codePointAt(0)!
+    h = Math.imul(h, 0x01000193) >>> 0
+  }
+  const ascii = norm
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+  return `${ascii ? `${ascii}-` : ''}${h.toString(16).padStart(8, '0')}`
+}
 
 const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback)
 const num = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
@@ -105,6 +157,33 @@ export function readDoc(id: string, d: StoreDoc): StudyDoc {
     lastPage: Math.min(Math.max(1, Math.floor(num(d.lastPage, 1))), Math.max(1, pageCount)),
     createdAt: num(d.createdAt),
     lastOpenedAt: numOrNull(d.lastOpenedAt),
+    ...(typeof d.skillMapVersion === 'string' ? { skillMapVersion: d.skillMapVersion } : {}),
+  }
+}
+
+export function readSkill(slug: string, d: StoreDoc): Skill {
+  const pages = Array.isArray(d.pages)
+    ? d.pages.flatMap((p): PageRef[] => {
+        const r = (p ?? {}) as Record<string, unknown>
+        const n = Math.floor(num(r.n))
+        return typeof r.doc === 'string' && n >= 1 ? [{ doc: r.doc, n }] : []
+      })
+    : []
+  const fails: Record<string, number> = {}
+  if (d.failsByKind && typeof d.failsByKind === 'object') {
+    for (const [k, v] of Object.entries(d.failsByKind as Record<string, unknown>)) if (typeof v === 'number') fails[k] = v
+  }
+  const parent = str(d.parent).slice(0, 80)
+  return {
+    slug,
+    courseId: str(d.courseId),
+    name: str(d.name, 'Untitled').slice(0, 80),
+    parent: parent || null,
+    pages,
+    level: Math.min(Math.max(Math.floor(num(d.level)), 0), 5),
+    streak: Math.max(0, Math.floor(num(d.streak))),
+    failsByKind: fails,
+    updatedAt: num(d.updatedAt),
   }
 }
 
@@ -141,6 +220,35 @@ export const repo = (store: Store) => ({
   saveDoc: (d: StudyDoc) => store.put(docKey(d.id), body(d)),
   deleteDoc: (id: string) => store.delete(docKey(id)),
   deleteCourse: (id: string) => store.delete(courseKey(id)),
+
+  /** A course's skill map, in the order the subskills were first proposed. */
+  async listSkills(courseId: string): Promise<Skill[]> {
+    const prefix = `skill_${courseId}_`
+    const rows = await store.list('skill')
+    return rows
+      .filter(([k]) => k.startsWith(prefix))
+      .map(([k, d]) => ({ skill: readSkill(k.slice(prefix.length), d), order: num(d.order) }))
+      .sort((a, b) => a.order - b.order)
+      .map((r) => r.skill)
+  },
+  saveSkill: (s: Skill, order: number) => {
+    const { slug: _slug, ...rest } = s
+    return store.put(skillKey(s.courseId, s.slug), { ...rest, order } as unknown as StoreDoc)
+  },
+  deleteSkill: (courseId: string, slug: string) => store.delete(skillKey(courseId, slug)),
+
+  async getPage(docId: string, n: number): Promise<PageRecord | null> {
+    const d = await store.get(pageKey(docId, n))
+    if (!d) return null
+    return { docId, n, vision: d.vision ?? null, promptVersion: str(d.promptVersion) }
+  },
+  savePage: (p: PageRecord) => store.put(pageKey(p.docId, p.n), { ...p } as unknown as StoreDoc),
+  /** Page rows of a document, for deleting them with it. */
+  async listPageKeys(docId: string): Promise<string[]> {
+    const rows = await store.list('page')
+    return rows.map(([k]) => k).filter((k) => k.startsWith(`page_${docId}_`))
+  },
+  deleteKey: (key: string) => store.delete(key),
 })
 
 export type Repo = ReturnType<typeof repo>

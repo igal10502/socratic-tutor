@@ -36,6 +36,24 @@ What works so far (phase A1):
   remembers the last page.
   - Keys: ←/→, j/k, PgUp/PgDn, Home/End, +/−/0, `/` or Ctrl+F to search.
 
+Added in phase A2 (each Claude call starts from a click and has a Stop button):
+
+- **Tutor pane** (right; the **Tutor** button toggles it):
+  - **Explain:** "Explain this page", "Explain selection", or explain one figure.
+    The first explanation of a page also runs the vision pass, which is stored, so
+    each page is looked at once. "Regenerate" asks again; "Go deeper" uses the
+    most capable model.
+  - **Ask:** a chat about the selected text, or about the page.
+  - **Check** arrives in A3.
+- **Answers:** Markdown with KaTeX math, highlighted code, tables and Mermaid
+  diagrams. A `[p.N]` citation jumps the reader to that page.
+- **Figures:** on visual-heavy pages, **Figures** outlines what the vision pass
+  found. Clicking an outline explains that figure, using the whole page plus a crop.
+- **Skills** (sidebar tab): build the skill map from the PDF (merged into the
+  course map), rename or remove subskills, jump to their pages. Levels show as
+  10-cell bars; they start moving in A3.
+- **Usage:** the header shows "Tutor uses your Claude plan · N calls this session".
+
 ## Scripts
 
 | Command | What it does |

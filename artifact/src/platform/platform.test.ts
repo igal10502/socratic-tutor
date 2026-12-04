@@ -51,7 +51,7 @@ describe('devPlatform', () => {
   it('answers askJson from fixtures', async () => {
     const p = await dev()
     const v = (await p.askJson('vision please', { fixture: 'vision' })) as { figures: unknown[] }
-    expect(v.figures).toHaveLength(1)
+    expect(v.figures).toHaveLength(2)
   })
 
   it('forces one error, then recovers', async () => {

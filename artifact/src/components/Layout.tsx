@@ -2,6 +2,7 @@
 // hash links, and the top bar carries the usage note and the A-02 notices.
 import type { ReactNode } from 'react'
 import { useApp } from '../lib/appContext.ts'
+import { useTutorState } from '../tutor/client.ts'
 import type { CapabilityName } from '../platform/types.ts'
 
 export function TopBar({ children }: { children?: ReactNode }) {
@@ -61,8 +62,15 @@ export function Page({ children }: { children: ReactNode }) {
   )
 }
 
+/** A-01: the tutor runs on the viewer's own Claude plan; show how many calls this session made. */
 export function UsageNote() {
-  return <span className="hidden whitespace-nowrap text-xs text-slate-500 md:inline">Tutor uses your Claude plan</span>
+  const { tutor } = useApp()
+  const { calls } = useTutorState(tutor)
+  return (
+    <span className="hidden whitespace-nowrap text-xs text-slate-500 md:inline" title="Every tutor answer uses your own Claude usage">
+      Tutor uses your Claude plan · {calls} {calls === 1 ? 'call' : 'calls'} this session
+    </span>
+  )
 }
 
 export function LoadError({ message, onRetry }: { message: string; onRetry?: () => void }) {

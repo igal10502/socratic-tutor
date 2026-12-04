@@ -107,7 +107,47 @@ on the same page. This was the last A1 "Done when" item.
   rules match the backend's FTS5: every word must match and the last word may be a
   prefix. Hebrew final letters are folded (ך→כ, ם→מ, …) so prefixes match.
 
+## Decisions taken while building A2
+
+- **D-17 Vision results are stored per page.** `page_<docId>_<n>` holds the validated
+  call (a) result and its `promptVersion`. A page with a stored result for the
+  current version is never sent again. Bumping `PROMPT_VERSION.vision` makes every
+  page eligible once more. The vision pass runs the first time a page is explained,
+  or from "Find figures" / "Figures", never on its own.
+- **D-18 Skill pages point at documents.** `Skill.pages` is `[{doc, n}]` instead of
+  bare page numbers (SPEC.md 8 lists `pages[]`), because one course map spans
+  several PDFs. Rebuilding the map from a PDF replaces only that PDF's pages.
+  Levels, streaks and fails are never touched by call (b). The doc row records
+  `skillMapVersion`.
+- **D-19 Every error code has a fixed reaction** (`platform/errors.ts` → `actionFor`):
+  - hide-tutor codes hide the pane for the view, with the reason in one line;
+  - `images_unavailable` switches the tutor to text only for the view;
+  - `rate_limited` and `session_expired` say so and keep the buttons;
+  - `invalid_json`, `empty_completion`, `prompt_too_large` and `image_rejected`
+    offer "Try again";
+  - `refused` clears the partial answer;
+  - `upstream_error` keeps the partial, marked "(interrupted)", with Retry;
+  - `cancelled` returns to idle silently.
+
+  All were exercised through the dev panel, which now arms the next real call.
+- **D-20 Rendering model output.** marked → DOMPurify, KaTeX with
+  `throwOnError` (shown as code on failure), and highlight.js for 13 languages.
+  Mermaid is validated with `mermaid.parse` and drawn at `securityLevel: 'strict'`;
+  its SVG is sanitized again, and a diagram that fails shows its source. Mermaid's
+  source is read from the code text, because DOMPurify drops attributes that
+  contain `-->`. Links: `[p.N]` citations are kept and other `https:` links open in
+  a new tab; every other href is removed.
+- **D-21 Page images use pdf.js display rendering,** which is scheduled with
+  `requestAnimationFrame`. While the page is hidden (another browser tab), the
+  render waits and resumes when the page is shown again. Stop works at any point,
+  including mid-render.
+- **D-22 Call count (A-01)** counts calls the app started this session, including
+  ones that later failed or were stopped. It resets on reload.
+
 ## Still open
 
 - Streaming and time to first text for a long `default`-tier answer with a page
-  image (A2, first real Explain call).
+  image: measure on the first real Explain call in the published artifact.
+- A2 "Done when": on a real lecture PDF with a diagram, a chart, a table, a
+  formula and a code screenshot (kept out of git), every figure gets a full
+  explanation in the published artifact.

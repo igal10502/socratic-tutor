@@ -18,7 +18,9 @@ export default defineConfig({
   },
   // Pre-bundle pdf.js up front so the dev server doesn't reload the page the first
   // time a reader or the ingest worker imports it.
-  optimizeDeps: { include: ['pdfjs-dist', 'react-pdf'] },
+  optimizeDeps: {
+    include: ['pdfjs-dist', 'pdfjs-dist/build/pdf.worker.min.mjs', 'react-pdf', 'mermaid', 'katex', 'marked', 'dompurify', 'highlight.js/lib/core'],
+  },
   build: {
     outDir,
     emptyOutDir: true,

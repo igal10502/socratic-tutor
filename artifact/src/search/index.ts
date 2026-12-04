@@ -54,6 +54,11 @@ export class PageIndex {
     return this.texts.size
   }
 
+  /** The indexed text of one page ("" if unknown). */
+  pageText(page: number): string {
+    return this.texts.get(page) ?? ""
+  }
+
   private tokensWithPrefix(prefix: string): string[] {
     this.sortedTokens ??= [...this.postings.keys()].sort()
     const all = this.sortedTokens
