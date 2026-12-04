@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useConfirm } from '../components/useConfirm.tsx'
 import { Bar } from '../components/Bar.tsx'
 import { button, Crumb, input, LoadError, Page, primaryButton, ReviewLink, TopBar, UsageNote } from '../components/Layout.tsx'
+import { CourseSearch } from '../components/CourseSearch.tsx'
 import { ResumeImport } from '../components/ResumeImport.tsx'
 import { UploadDropzone } from '../components/UploadDropzone.tsx'
 import { ingestPdf } from '../ingest/index.ts'
@@ -246,6 +247,12 @@ export default function CoursePage({ courseId }: { courseId: string }) {
               </li>
             ))}
           </ul>
+        )}
+
+        {course && docs.length > 0 && (
+          <div className="mt-8">
+            <CourseSearch course={course} docs={docs} skills={skills} />
+          </div>
         )}
 
         {course && docs.length > 0 && (

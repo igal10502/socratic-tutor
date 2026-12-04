@@ -103,6 +103,14 @@ export const JSON_FIXTURES: Record<string, JsonFixture> = {
     rubric: 'Order P1, P2, P3 for the first round; P2 finishes at 8 ms.',
     hints: ['Look at the arrival order on the slide.', 'Each process runs at most one quantum before going to the back of the queue.', 'With q = 2 and two jobs A(3), B(2): A 0-2, B 2-4 (done), A 4-5.'],
   },
+  // Search by meaning (F-25): keeps the first three candidates, with a reason.
+  meaning: (input: string) => {
+    const ids = [...input.matchAll(/^\[(d\d+p\d+)\] ([^\n]*?), p\.(\d+):/gm)].slice(0, 3)
+    return {
+      results: ids.map((m, i) => ({ id: m[1], reason: `${i === 0 ? 'Explains this directly' : 'Related'}: ${m[2]} p. ${m[3]} covers it. (mock)` })),
+      note: ids.length ? null : 'Try the names used on the slides. (mock)',
+    }
+  },
   // Step-through traces (F-24 code, F-37 a figure with a region per step).
   trace: (input: string) =>
     input.includes('the process shown in the')

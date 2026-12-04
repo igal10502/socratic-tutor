@@ -476,8 +476,28 @@ on the same page. This was the last A1 "Done when" item.
 - **4 December 2026, claude.ai:** the user ran the published artifact
   (`f0531dc`) and confirmed the tracers work.
 
+## A8: search by meaning (user request, 4 December 2026)
+
+- **D-62 Course search without embeddings (F-25).** An artifact has no
+  embeddings service, and a local embedding model would be a large download, so
+  "Search this course" on the course page works in two steps:
+  - **Search words** searches every document of the course at once (the same
+    per-document index as the reader, built on the first search, with text
+    read from scans). Free.
+  - **Search by meaning** takes the content words of the query (stop words out,
+    English and Hebrew; a crude stem: no plural "s", long words lose their
+    ending), finds every page with any of them, keeps the 30 that share the
+    most, and sends their text (700 characters each) in one quick, cached call
+    that returns up to 8 pages, best first, each with a one-line reason. Ids it
+    returns that weren't candidates are dropped.
+  - A page with none of the query's words can't be found this way; the reply's
+    note then suggests other words.
+- **Checked in the dev mock (4 December 2026):** "quantum" found 14 pages in
+  four documents (including the scanned notes) in under a second; a question
+  returned three pages with reasons and highlighted snippets.
+
 ## Still open
 
-- Not built: semantic search (F-25; an artifact has no embeddings, so it would
-  be the word search plus one Claude call to rank pages by meaning). F-27 Docker
-  and CI were dropped for this edition (SPEC.md 5).
+- A8 on claude.ai: one search by meaning on a real course.
+- Every F-xx in the v0.2 spec is built, except F-27 (Docker and CI), which was
+  dropped for this edition (SPEC.md 5).

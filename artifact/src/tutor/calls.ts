@@ -16,6 +16,7 @@ export const PROMPT_VERSION = {
   grade: 'grade-1',
   assess: 'assess-1',
   trace: 'trace-1',
+  meaning: 'meaning-1',
   aids: 'aids-1',
 } as const
 
@@ -528,6 +529,54 @@ export function validateGrade(v: unknown): GradeReply | null {
   if (!feedback) return null
   const misconception = verdict === 'wrong' ? str(o.misconception, 160) || null : null
   return { verdict, misconception, feedback }
+}
+
+// ---------- search by meaning (F-25) ----------
+
+export interface MeaningCandidate {
+  id: string
+  docName: string
+  page: number
+  text: string
+}
+
+export interface MeaningReply {
+  results: Array<{ id: string; reason: string }>
+  note: string | null
+}
+
+/** One call ranks the word-matched candidate pages by what they mean for the query. */
+export function meaningSearchCall(course: CourseContext, query: string, candidates: MeaningCandidate[]): CallSpec {
+  const pages = candidates.map((c) => `[${c.id}] ${c.docName}, p.${c.page}: ${c.text}`).join('\n\n')
+  const request = [
+    `The user searched this course for: "${clip(query, 300)}".`,
+    'The pages above were found by matching words. Pick the ones that actually answer or explain what the user is looking for, best first, at most 8,',
+    "and give each a short reason (one line, in the user's language) saying what on that page matches. Leave out pages that only share words.",
+    'If none fits, return no results and a "note" suggesting what to search for instead.',
+    'Reply with only this JSON: {"results": [{"id": "d0p4", "reason": "..."}], "note": null}',
+  ].join('\n')
+  return {
+    input: turns(instructionsTurn(course), `Candidate pages:\n"""\n${pages || '(none)'}\n"""`, request),
+    tier: 'quick',
+    cache: true,
+    images: 'none',
+    fixture: 'meaning',
+  }
+}
+
+export function validateMeaning(v: unknown, ids: Set<string>): MeaningReply | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  if (!Array.isArray(o.results)) return null
+  const seen = new Set<string>()
+  const results = o.results.flatMap((r) => {
+    if (!r || typeof r !== 'object') return []
+    const id = str((r as Record<string, unknown>).id, 40)
+    if (!ids.has(id) || seen.has(id)) return []
+    seen.add(id)
+    return [{ id, reason: str((r as Record<string, unknown>).reason, 300) }]
+  })
+  return { results: results.slice(0, 8), note: str(o.note, 400) || null }
 }
 
 // ---------- step-through tracers (F-24, F-37) ----------

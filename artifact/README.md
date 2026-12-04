@@ -148,6 +148,13 @@ Added in phase A6:
 - **Continue from a Claude chat** (course page): paste a RESUME block to bring
   its levels, review dates and misconceptions into the course.
 
+Added in phase A8:
+
+- **Search this course** (course page): **Search words** looks through every
+  document at once; **Search by meaning** takes a question, finds the pages that
+  share its words, and has Claude rank them by what they mean, with a reason for
+  each (one call).
+
 Added in phase A7:
 
 - **Steps tab:** step through the algorithm on a page, a selected piece of code
