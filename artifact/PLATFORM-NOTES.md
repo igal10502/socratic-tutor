@@ -286,6 +286,8 @@ on the same page. This was the last A1 "Done when" item.
   Process states 0 → 1; two wrong "state table" answers demoted it back to 0
   and logged a misconception; levels and misconceptions survived a reload; the
   hint ladder and Show answer behaved as above.
+- **4 December 2026, claude.ai:** the user ran a check session in the published
+  artifact (`f8839d9`) and confirmed it works.
 
 ## Still open
 
@@ -294,5 +296,3 @@ on the same page. This was the last A1 "Done when" item.
 - A2 "Done when": on a real lecture PDF with a diagram, a chart, a table, a
   formula and a code screenshot (kept out of git), every figure gets a full
   explanation in the published artifact.
-- A3 on claude.ai: run one check session in the published artifact and confirm
-  the question and grade replies validate and levels persist across a reload.
