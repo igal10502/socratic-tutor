@@ -1,0 +1,190 @@
+@import "tailwindcss";
+
+/* Light and dark themes follow data-theme on the root element (SPEC.md section 9).
+   main.tsx sets it from the system setting unless the host already set it. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+:root {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
+}
+
+/* Tutor answers (components/Markdown.tsx). Body text ≥ 15 px, ~75 characters per line. */
+.tutor-md {
+  font-size: 15px;
+  line-height: 1.6;
+  max-width: 75ch;
+  overflow-wrap: anywhere;
+}
+.tutor-md > * + * {
+  margin-top: 0.7em;
+}
+.tutor-md h1,
+.tutor-md h2,
+.tutor-md h3,
+.tutor-md h4 {
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.1em;
+}
+.tutor-md h1 {
+  font-size: 1.25em;
+}
+.tutor-md h2 {
+  font-size: 1.15em;
+}
+.tutor-md h3 {
+  font-size: 1.05em;
+}
+.tutor-md ul,
+.tutor-md ol {
+  padding-inline-start: 1.4em;
+}
+.tutor-md ul {
+  list-style: disc;
+}
+.tutor-md ol {
+  list-style: decimal;
+}
+.tutor-md li + li {
+  margin-top: 0.25em;
+}
+.tutor-md a {
+  color: #4f46e5;
+  text-decoration: underline;
+}
+.tutor-md a.cite {
+  text-decoration: none;
+  border-radius: 0.25rem;
+  padding: 0 0.25rem;
+  background: rgb(99 102 241 / 0.12);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+.tutor-md code {
+  font-size: 0.88em;
+  border-radius: 0.25rem;
+  padding: 0.05em 0.3em;
+  background: rgb(148 163 184 / 0.18);
+}
+.tutor-md pre {
+  overflow-x: auto;
+  border-radius: 0.4rem;
+  padding: 0.7em 0.9em;
+  background: #f8fafc;
+  border: 1px solid rgb(148 163 184 / 0.35);
+  direction: ltr;
+}
+.tutor-md pre code {
+  padding: 0;
+  background: none;
+}
+.tutor-md table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+  font-size: 0.92em;
+}
+.tutor-md th,
+.tutor-md td {
+  border: 1px solid rgb(148 163 184 / 0.45);
+  padding: 0.3em 0.6em;
+  text-align: start;
+}
+.tutor-md th {
+  background: rgb(148 163 184 / 0.15);
+}
+.tutor-md blockquote {
+  border-inline-start: 3px solid rgb(99 102 241 / 0.5);
+  padding-inline-start: 0.8em;
+  color: rgb(71 85 105);
+}
+/* Right-to-left text (F-23): inline code, math and citations keep their own direction. */
+.tutor-md :not(pre) > code,
+.tutor-md .katex,
+.tutor-md a.cite {
+  unicode-bidi: isolate;
+}
+.tutor-md :not(pre) > code,
+.tutor-md .katex {
+  direction: ltr;
+}
+.tutor-md .math-block {
+  overflow-x: auto;
+  direction: ltr;
+}
+.tutor-md .mermaid-svg {
+  overflow-x: auto;
+  direction: ltr;
+}
+.tutor-md .mermaid-svg svg {
+  max-width: 100%;
+  height: auto;
+}
+.tutor-md .mermaid-error,
+.tutor-md .math-error {
+  color: #b45309;
+}
+.tutor-md .mermaid-error {
+  font-size: 0.8em;
+}
+[data-theme='dark'] .tutor-md pre {
+  background: #0b1220;
+}
+[data-theme='dark'] .tutor-md a {
+  color: #a5b4fc;
+}
+[data-theme='dark'] .tutor-md blockquote {
+  color: rgb(203 213 225);
+}
+
+/* highlight.js tokens, light and dark */
+.hljs-keyword,
+.hljs-built_in,
+.hljs-literal {
+  color: #7c3aed;
+}
+.hljs-string,
+.hljs-regexp {
+  color: #047857;
+}
+.hljs-number {
+  color: #b45309;
+}
+.hljs-comment {
+  color: #64748b;
+  font-style: italic;
+}
+.hljs-title,
+.hljs-function .hljs-title,
+.hljs-title.function_ {
+  color: #1d4ed8;
+}
+.hljs-type,
+.hljs-class .hljs-title {
+  color: #be185d;
+}
+[data-theme='dark'] .hljs-keyword,
+[data-theme='dark'] .hljs-built_in,
+[data-theme='dark'] .hljs-literal {
+  color: #c4b5fd;
+}
+[data-theme='dark'] .hljs-string {
+  color: #6ee7b7;
+}
+[data-theme='dark'] .hljs-number {
+  color: #fcd34d;
+}
+[data-theme='dark'] .hljs-title,
+[data-theme='dark'] .hljs-title.function_ {
+  color: #93c5fd;
+}
+[data-theme='dark'] .hljs-type {
+  color: #f9a8d4;
+}

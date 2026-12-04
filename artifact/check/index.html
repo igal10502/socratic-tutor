@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StudyDesk platform check</title>
+    <style>
+      :root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
+      body { max-width: 60rem; margin: 0 auto; padding: 1.5rem; }
+      h1 { font-size: 1.4rem; margin: 0 0 0.25rem; }
+      .lede { margin: 0 0 1rem; opacity: 0.8; }
+      .bar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; }
+      button { font: inherit; padding: 0.3rem 0.8rem; border-radius: 6px; border: 1px solid #888; background: transparent; cursor: pointer; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+      table { width: 100%; border-collapse: collapse; }
+      td { border-top: 1px solid #8884; padding: 0.4rem 0.3rem; vertical-align: top; }
+      td.name { width: 15rem; }
+      td.status { width: 5.5rem; font-weight: 600; }
+      .pass { color: #15803d; } .fail { color: #b91c1c; } .info { color: #a16207; } .running { color: #2563eb; }
+      pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 0.85rem; }
+      .claude { font-size: 0.8rem; opacity: 0.75; }
+      textarea { width: 100%; min-height: 12rem; font: 0.8rem ui-monospace, monospace; }
+    </style>
+  </head>
+  <body>
+    <h1>StudyDesk platform check</h1>
+    <p class="lede">
+      Phase A0. Press each button, then <strong>Copy results</strong> and paste them back to Claude Code.
+      Tests marked <span class="claude">(uses Claude)</span> spend a very small amount of your Claude usage
+      and may first ask for permission.
+    </p>
+    <div class="bar">
+      <button type="button" id="run-local">Run all tests that don't use Claude</button>
+      <button type="button" id="copy">Copy results</button>
+      <span id="copy-note" role="status"></span>
+    </div>
+    <table>
+      <tbody id="tests"></tbody>
+    </table>
+    <h2>Results</h2>
+    <p class="lede">If Copy is blocked, select all the text below and copy it by hand.</p>
+    <textarea id="report" readonly aria-label="Results to copy"></textarea>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
