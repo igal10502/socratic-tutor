@@ -2,10 +2,14 @@
 // Same idea as backend/tests/pdf_factory.py, written for the browser.
 
 export interface TinyPage {
-  /** Lines of text, drawn top to bottom. ASCII only. */
-  lines: string[]
-  /** Font size for every line on the page. */
+  /** Lines of text, drawn top to bottom. ASCII only. A line may set its own size. */
+  lines: Array<string | { text: string; size: number }>
+  /** Font size for lines that don't set one. */
   fontSize?: number
+  /** Draw this many small stroked rectangles (vector drawing content). */
+  rects?: number
+  /** 792 x 612 instead of 612 x 792. */
+  landscape?: boolean
 }
 
 export interface TinyPdfOptions {
@@ -41,13 +45,18 @@ export function makeTinyPdf({ pages, outline = [] }: TinyPdfOptions): Uint8Array
   )
 
   pages.forEach((p, i) => {
-    const size = p.fontSize ?? 18
-    const ops = p.lines
-      .map((line, j) => `BT /F1 ${size} Tf 40 ${740 - j * (size + 8)} Td (${escapePdfString(line)}) Tj ET`)
-      .join('\n')
+    const [w, h] = p.landscape ? [792, 612] : [612, 792]
+    let y = h - 40
+    const textOps = p.lines.map((line) => {
+      const { text, size } = typeof line === 'string' ? { text: line, size: p.fontSize ?? 18 } : line
+      y -= size + 8
+      return `BT /F1 ${size} Tf 40 ${y} Td (${escapePdfString(text)}) Tj ET`
+    })
+    const rectOps = Array.from({ length: p.rects ?? 0 }, (_, k) => `${40 + (k % 10) * 50} ${40 + Math.floor(k / 10) * 30} 40 20 re S`)
+    const ops = [...textOps, ...rectOps].join('\n')
     objects.set(
       pageObj(i),
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${contentObj(i)} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Contents ${contentObj(i)} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
     )
     objects.set(contentObj(i), `<< /Length ${ops.length} >>\nstream\n${ops}\nendstream`)
   })

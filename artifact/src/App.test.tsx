@@ -1,17 +1,98 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from './App.tsx'
+import { newId, repo } from './lib/model.ts'
 import { createDevPlatform } from './platform/devPlatform.ts'
 import { memoryKV } from './platform/kv.ts'
+import type { CapabilityName } from './platform/types.ts'
 
-describe('App (A0 shell)', () => {
-  it('shows the platform, its capabilities and the usage note', async () => {
-    const platform = await createDevPlatform({ storeKV: memoryKV(), fileKV: memoryKV(), unavailable: ['assets'] })
-    render(<App platform={platform} />)
+const make = (unavailable: CapabilityName[] = []) =>
+  createDevPlatform({ storeKV: memoryKV(), fileKV: memoryKV(), latencyMs: 0, chunkMs: 0, unavailable })
+
+beforeEach(() => {
+  location.hash = ''
+})
+afterEach(() => {
+  location.hash = ''
+})
+
+describe('App', () => {
+  it('shows an empty library with the usage note and the dev panel', async () => {
+    render(<App platform={await make()} />)
+    expect(await screen.findByText(/No courses yet/)).toBeInTheDocument()
     expect(screen.getByText('Tutor uses your Claude plan')).toBeInTheDocument()
-    expect(screen.getByText('dev mock')).toBeInTheDocument()
-    expect(screen.getByTestId('cap-sample')).toHaveTextContent('available')
-    expect(screen.getByTestId('cap-assets')).toHaveTextContent(/unavailable: Uploading PDFs needs edit access/)
-    expect(screen.getByRole('heading', { name: /Dev panel/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dev mock' })).toBeInTheDocument()
+  })
+
+  it('creates a course and opens it by hash', async () => {
+    const platform = await make()
+    render(<App platform={platform} />)
+    fireEvent.change(await screen.findByPlaceholderText('e.g. Operating Systems'), { target: { value: 'Networks' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create course' }))
+    await waitFor(() => expect(location.hash).toMatch(/^#course-[0-9a-f-]{36}$/))
+    expect(await screen.findByRole('heading', { name: 'Networks' })).toBeInTheDocument()
+    expect(await screen.findByText('No PDFs yet.')).toBeInTheDocument()
+    expect((await repo(platform.store).listCourses())[0].name).toBe('Networks')
+  })
+
+  it('lists courses with their PDF and page counts', async () => {
+    const platform = await make()
+    const r = repo(platform.store)
+    const id = newId()
+    await r.saveCourse({ id, name: 'OS', mode: 'exam', deadline: null, teachingLanguage: 'auto', createdAt: 1, lastOpenedAt: null })
+    await r.saveDoc({
+      id: newId(),
+      courseId: id,
+      filename: 'l1.pdf',
+      assetId: 'x',
+      sizeBytes: 1,
+      pageCount: 12,
+      kind: 'slides',
+      outline: [],
+      visualPages: [],
+      lastPage: 4,
+      createdAt: 1,
+      lastOpenedAt: null,
+    })
+    render(<App platform={platform} />)
+    expect(await screen.findByText('1 PDF · 12 pages')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: /OS/ }))
+    const open = await screen.findByRole('link', { name: 'Open' })
+    expect(open.getAttribute('href')).toMatch(/^#doc-[0-9a-f-]{36}-p4$/) // F-13: reopens at the last page
+  })
+
+  it('A-02: without a store, the library explains why and still offers the reader', async () => {
+    render(<App platform={await make(['db', 'assets'])} />)
+    expect(await screen.findByText(/Saving isn't available in this view/)).toBeInTheDocument()
+    expect(screen.getByText(/Uploading PDFs needs edit access/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open a PDF without saving' })).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'New course' })).toBeNull()
+  })
+
+  it('asks in a page dialog before deleting a course', async () => {
+    const platform = await make()
+    const r = repo(platform.store)
+    const id = newId()
+    await r.saveCourse({ id, name: 'Gone', mode: 'course', deadline: null, teachingLanguage: 'auto', createdAt: 1, lastOpenedAt: null })
+    location.hash = `#course-${id}`
+    render(<App platform={platform} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete course' }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Delete the course “Gone”?')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await r.getCourse(id)).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete course' }))
+    const again = await screen.findByRole('alertdialog')
+    await act(async () => {
+      fireEvent.click(within(again).getByRole('button', { name: 'Delete course' }))
+    })
+    await waitFor(() => expect(location.hash).toBe('#library'))
+    expect(await r.getCourse(id)).toBeNull()
+  })
+
+  it('shows a not-found page for unknown hashes', async () => {
+    location.hash = '#/courses/1'
+    render(<App platform={await make()} />)
+    expect(await screen.findByText(/nothing at this address/)).toBeInTheDocument()
   })
 })

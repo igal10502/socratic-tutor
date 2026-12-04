@@ -76,6 +76,31 @@ origin, under a path like `/_f/<id>/`. The viewer was the owner, with edit right
   it read the image and answered with valid JSON in about 1 s. Every reply is still
   validated by hand (SPEC.md 7.1).
 
+## Decisions taken while building A1
+
+- **D-12 Page rows are created lazily.** Upload doesn't write one `page_<docId>_<n>`
+  row per page (SPEC.md 8): 300 pages would mean 300 sequential writes of about
+  0.3 s each, and the db holds at most 25,000 documents. The visual-heavy flags go on
+  the document row instead (`visualPages: number[]`). A2 creates a page row only when
+  the vision pass stores a result for that page.
+- **D-13 Ingest worker.** `src/ingest/ingest.worker.ts` imports the pdf.js worker
+  bundle, so pdf.js runs entirely inside our one worker; it doesn't start a second,
+  nested one. Importing that bundle also makes it register on the worker's port and
+  post its own handshake. So every StudyDesk message carries a `tag`, and untagged
+  messages are ignored. If the worker can't start, the same code runs on the main
+  thread with pdf.js's normal worker.
+- **D-14 pdf.js worker URL.** Import it with `?url` (`src/pdf/pdfjs.ts`). The
+  `new URL('pdfjs-dist/…', import.meta.url)` form works in a build but not under the
+  dev server, where pdf.js silently fell back to a main-thread "fake worker". The
+  check page keeps the `new URL` form, which is proven on claude.ai.
+- **D-15 react-pdf suspends.** `<Page>` suspends while it lazy-loads its own parts.
+  Each use has its own `<Suspense>`; without one, the app-level boundary unmounted
+  the reader and reloaded the PDF in a loop.
+- **D-16 Search.** The text is re-extracted in the ingest worker (`text` mode) the
+  first time the search tab opens, then kept in memory for the page load. Query
+  rules match the backend's FTS5: every word must match and the last word may be a
+  prefix. Hebrew final letters are folded (ך→כ, ם→מ, …) so prefixes match.
+
 ## Still open
 
 - Streaming and time to first text for a long `default`-tier answer with a page

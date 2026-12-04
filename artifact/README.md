@@ -18,9 +18,23 @@ npm run dev        # http://localhost:5174, uses the dev mock platform
 
 Outside claude.ai there is no `window.claude`, so the app uses the **dev mock**
 (`src/platform/devPlatform.ts`): IndexedDB for storage and files, scripted tutor
-replies with fake latency and streaming, no network and no model. The dev panel on
-the page can switch capabilities off and make the next call fail with any error
-code.
+replies with fake latency and streaming, no network and no model. The **Dev mock**
+button (bottom right) opens a panel that can switch capabilities off and make the
+next call fail with any error code. Mock data lives in this browser's IndexedDB
+(`studydesk-dev-store`, `studydesk-dev-files`).
+
+What works so far (phase A1):
+
+- **Library** (`#library`): create courses and see their PDF and page counts. "Open a
+  PDF without saving" works even when saving or uploading isn't available.
+- **Course** (`#course-<id>`): drop PDFs (up to 20 MB and 300 pages each). Each is
+  read in a Web Worker (outline, visual-heavy pages, kind), uploaded, then listed.
+  You can also change the mode or exam date, and delete documents or the course
+  (each delete asks first, in the page).
+- **Reader** (`#doc-<id>-p<n>`): pdf.js with selectable text, an outline (bookmarks,
+  else large-font headings), lazy thumbnails, in-memory search and zoom. It
+  remembers the last page.
+  - Keys: ←/→, j/k, PgUp/PgDn, Home/End, +/−/0, `/` or Ctrl+F to search.
 
 ## Scripts
 

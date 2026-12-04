@@ -1,0 +1,562 @@
+// Adapted from frontend/src/pages/ReaderPage.tsx (F-03, F-13). Changes: the PDF
+// bytes come from Platform.files (or memory for an unsaved PDF), pdf.js renders in
+// the page through react-pdf, the page lives in the hash (#doc-<id>-p<n>), search
+// runs on an in-memory index, thumbnails render lazily, and the stored-image view is
+// gone (pages are rendered on demand).
+import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { Page as PdfPage } from 'react-pdf'
+import 'react-pdf/dist/Page/TextLayer.css'
+import { button, Crumb, input, LoadError, Page, TopBar, UsageNote } from '../components/Layout.tsx'
+import { Snippet } from '../components/Snippet.tsx'
+import { ingestPdf } from '../ingest/index.ts'
+import { useApp } from '../lib/appContext.ts'
+import { errorText, useLoad } from '../lib/load.ts'
+import { clamp } from '../lib/format.ts'
+import { getLocalPdf } from '../lib/localPdf.ts'
+import type { Course, OutlineItem, StudyDoc } from '../lib/model.ts'
+import { activeOutlineIndex, readPref, stepZoom, writePref } from '../lib/reader.ts'
+import { navigate, routeHash } from '../lib/router.ts'
+import { loadPdf } from '../pdf/pdfjs.ts'
+import { getIndex, primeIndex } from '../search/docIndex.ts'
+import type { SearchHit } from '../search/index.ts'
+import { OpenWithoutSaving } from './LibraryPage.tsx'
+
+const SAVE_DELAY_MS = 600
+type Tab = 'outline' | 'pages' | 'search'
+
+function useElementWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [width, setWidth] = useState(800)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, width] as const
+}
+
+function OutlinePanel({ outline, page, onGo, pending }: { outline: OutlineItem[]; page: number; onGo: (p: number) => void; pending?: boolean }) {
+  const active = activeOutlineIndex(outline, page)
+  if (!outline.length)
+    return <p className="p-4 text-sm text-slate-500">{pending ? 'Reading the outline…' : 'This PDF has no outline or headings.'}</p>
+  return (
+    <ol className="p-2 text-sm" aria-label="Outline">
+      {outline.map((item, i) => (
+        <li key={`${item.page}-${i}`}>
+          <button
+            type="button"
+            onClick={() => onGo(item.page)}
+            aria-current={i === active ? 'true' : undefined}
+            style={{ paddingInlineStart: `${0.5 + (item.level - 1) * 0.9}rem` }}
+            className={`flex w-full items-baseline gap-2 rounded px-2 py-1.5 text-start hover:bg-slate-100 dark:hover:bg-slate-800 ${
+              i === active ? 'bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300' : ''
+            }`}
+          >
+            <span className="min-w-0 flex-1" dir="auto">
+              {item.title}
+            </span>
+            <span className="shrink-0 text-xs text-slate-400">{item.page}</span>
+          </button>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** Renders its page only once scrolled into view, so 300 pages don't render at once. */
+function LazyThumb({ pdf, n }: { pdf: PDFDocumentProxy; n: number }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    const el = ref.current
+    if (!el || visible) return
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setVisible(true), { rootMargin: '300px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [visible])
+  return (
+    <span ref={ref} className="block min-h-24 w-full bg-white">
+      {visible && (
+        // react-pdf suspends while it loads its own parts: keep that local.
+        <Suspense fallback={<span className="block h-24" />}>
+          <PdfPage
+            pdf={pdf}
+            pageNumber={n}
+            width={110}
+            renderTextLayer={false}
+            renderAnnotationLayer={false}
+            loading={<span className="block h-24" />}
+          />
+        </Suspense>
+      )}
+    </span>
+  )
+}
+
+function PagesPanel({ pdf, page, visualPages, onGo }: { pdf: PDFDocumentProxy; page: number; visualPages: Set<number>; onGo: (p: number) => void }) {
+  const activeRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    activeRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [page])
+  return (
+    <div className="grid grid-cols-2 gap-3 p-3">
+      {Array.from({ length: pdf.numPages }, (_, i) => i + 1).map((n) => (
+        <button
+          key={n}
+          ref={n === page ? activeRef : undefined}
+          type="button"
+          onClick={() => onGo(n)}
+          aria-label={`Page ${n}`}
+          aria-current={n === page ? 'page' : undefined}
+          className={`flex flex-col items-center gap-1 rounded p-1 ${
+            n === page ? 'ring-2 ring-indigo-500' : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <LazyThumb pdf={pdf} n={n} />
+          <span className="text-xs text-slate-500">
+            {n}
+            {visualPages.has(n) && <span title="Mostly figures, diagrams or tables"> · visual</span>}
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function SearchPanel({
+  indexKey,
+  bytes,
+  filename,
+  onGo,
+  inputRef,
+}: {
+  indexKey: string
+  bytes: ArrayBuffer
+  filename: string
+  onGo: (p: number) => void
+  inputRef: RefObject<HTMLInputElement | null>
+}) {
+  const [q, setQ] = useState('')
+  const [index, setIndex] = useState<Awaited<ReturnType<typeof getIndex>> | null>(null)
+  const [progress, setProgress] = useState({ done: 0, total: 0 })
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    getIndex(indexKey, bytes, filename, (p) => alive && setProgress(p)).then(
+      (idx) => alive && setIndex(idx),
+      (e: unknown) => alive && setError(errorText(e)),
+    )
+    return () => {
+      alive = false
+    }
+  }, [indexKey, bytes, filename, attempt])
+
+  const query = q.trim()
+  const hits: SearchHit[] | null = useMemo(() => (index && query ? index.search(query) : null), [index, query])
+
+  return (
+    <div className="flex flex-col gap-2 p-3">
+      <input
+        ref={inputRef}
+        autoFocus
+        type="search"
+        className={input}
+        placeholder="Search this PDF…"
+        aria-label="Search this PDF"
+        value={q}
+        dir="auto"
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && hits?.length) onGo(hits[0].page)
+        }}
+      />
+      {!index && !error && (
+        <p className="text-xs text-slate-500" role="status">
+          {progress.total ? `Indexing page ${progress.done} of ${progress.total}…` : 'Indexing…'}
+        </p>
+      )}
+      {error && (
+        <p className="text-xs text-red-600">
+          Couldn’t index this PDF: {error}{' '}
+          <button type="button" className="underline" onClick={() => {
+              setError(null)
+              setAttempt((a) => a + 1)
+            }}>
+            Try again
+          </button>
+        </p>
+      )}
+      {hits && (
+        <p className="text-xs text-slate-500">
+          {hits.length} {hits.length === 1 ? 'page' : 'pages'}
+        </p>
+      )}
+      <ul className="flex flex-col gap-1 text-sm" aria-label="Search results">
+        {hits?.map((h) => (
+          <li key={h.page}>
+            <button
+              type="button"
+              onClick={() => onGo(h.page)}
+              className="w-full rounded px-2 py-1.5 text-start hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <span className="mb-0.5 block text-xs font-medium text-indigo-600 dark:text-indigo-400">p. {h.page}</span>
+              <Snippet text={h.snippet} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+interface ReaderSource {
+  /** Search-index cache key. */
+  indexKey: string
+  filename: string
+  bytes: ArrayBuffer
+  outline: OutlineItem[]
+  outlinePending?: boolean
+  visualPages: number[]
+  crumbs: Array<{ label: string; to?: string }>
+  page: number
+  go: (page: number) => void
+  /** Called once the page has stayed put for a moment (F-13). */
+  onSettle?: (page: number) => void
+  notice?: string
+}
+
+function Reader(src: ReaderSource) {
+  const { bytes, go } = src
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
+  const [pdfError, setPdfError] = useState<string | null>(null)
+  const [tab, setTab] = useState<Tab>(() => readPref('reader.tab', 'outline', ['outline', 'pages', 'search']))
+  const [zoom, setZoom] = useState(1)
+  const [sidebar, setSidebar] = useState(true)
+  const [mainRef, mainWidth] = useElementWidth<HTMLDivElement>()
+  const searchInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let alive = true
+    const task = loadPdf(bytes)
+    task.promise.then(
+      (d) => alive && setPdf(d),
+      (e: unknown) => alive && setPdfError(errorText(e)),
+    )
+    return () => {
+      alive = false
+      setPdf(null)
+      void task.destroy()
+    }
+  }, [bytes])
+
+  const pageCount = pdf?.numPages ?? 1
+  const page = clamp(src.page, 1, pageCount)
+  useEffect(() => {
+    if (pdf && src.page !== page) go(page)
+  }, [pdf, src.page, page, go])
+
+  const onSettle = src.onSettle
+  useEffect(() => {
+    if (!pdf || !onSettle) return
+    const t = setTimeout(() => onSettle(page), SAVE_DELAY_MS)
+    return () => clearTimeout(t)
+  }, [pdf, page, onSettle])
+
+  const goClamped = useCallback((p: number) => go(clamp(p, 1, pageCount)), [go, pageCount])
+  const zoomBy = useCallback((dir: 1 | -1) => setZoom((z) => stepZoom(z, dir)), [])
+  const openSearch = useCallback(() => {
+    setSidebar(true)
+    setTab('search')
+    setTimeout(() => searchInputRef.current?.focus(), 0)
+  }, [])
+
+  useEffect(() => writePref('reader.tab', tab), [tab])
+
+  // Keyboard navigation (same keys as frontend/).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        openSearch()
+        return
+      }
+      const t = e.target
+      if (t instanceof Element && t.closest('input, textarea, select, [contenteditable="true"], [role="alertdialog"]')) return
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const keys: Record<string, () => void> = {
+        ArrowRight: () => goClamped(page + 1),
+        ArrowDown: () => goClamped(page + 1),
+        PageDown: () => goClamped(page + 1),
+        j: () => goClamped(page + 1),
+        ArrowLeft: () => goClamped(page - 1),
+        ArrowUp: () => goClamped(page - 1),
+        PageUp: () => goClamped(page - 1),
+        k: () => goClamped(page - 1),
+        Home: () => goClamped(1),
+        End: () => goClamped(pageCount),
+        '+': () => zoomBy(1),
+        '=': () => zoomBy(1),
+        '-': () => zoomBy(-1),
+        '0': () => setZoom(1),
+        '/': () => openSearch(),
+      }
+      const action = keys[e.key]
+      if (action) {
+        e.preventDefault()
+        action()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [page, pageCount, goClamped, zoomBy, openSearch])
+
+  const pageWidth = Math.max(200, Math.floor((mainWidth - 48) * zoom))
+  const visual = useMemo(() => new Set(src.visualPages), [src.visualPages])
+
+  return (
+    <div className="flex h-screen flex-col bg-slate-50 text-[15px] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <TopBar>
+        {src.crumbs.map((c, i) => (
+          <Crumb key={i} to={c.to}>
+            {c.label}
+          </Crumb>
+        ))}
+        <div className="ms-auto flex items-center gap-2 text-sm">
+          <UsageNote />
+          <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" />
+          <button type="button" className={button} onClick={() => setSidebar((s) => !s)} aria-pressed={sidebar}>
+            Sidebar
+          </button>
+          <button type="button" className={button} onClick={() => goClamped(page - 1)} disabled={!pdf || page <= 1} aria-label="Previous page">
+            ‹
+          </button>
+          <label className="flex items-center gap-1">
+            <span className="sr-only">Page</span>
+            <input
+              key={page}
+              className={`${input} w-14 text-center`}
+              defaultValue={page}
+              inputMode="numeric"
+              aria-label="Page number"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const n = Number((e.target as HTMLInputElement).value)
+                  if (n) goClamped(n)
+                }
+              }}
+            />
+            <span className="text-slate-500">/ {pdf ? pageCount : '–'}</span>
+          </label>
+          <button
+            type="button"
+            className={button}
+            onClick={() => goClamped(page + 1)}
+            disabled={!pdf || page >= pageCount}
+            aria-label="Next page"
+          >
+            ›
+          </button>
+          <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" />
+          <button type="button" className={button} onClick={() => zoomBy(-1)} aria-label="Zoom out">
+            −
+          </button>
+          <button type="button" className={`${button} w-16`} onClick={() => setZoom(1)} title="Fit width">
+            {Math.round(zoom * 100)}%
+          </button>
+          <button type="button" className={button} onClick={() => zoomBy(1)} aria-label="Zoom in">
+            +
+          </button>
+        </div>
+      </TopBar>
+      {src.notice && (
+        <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          {src.notice}
+        </div>
+      )}
+
+      <div className="flex min-h-0 flex-1">
+        {sidebar && (
+          <aside className="flex w-72 shrink-0 flex-col border-e border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <div role="tablist" className="flex border-b border-slate-200 text-sm dark:border-slate-800">
+              {(['outline', 'pages', 'search'] as const).map((t) => (
+                <button
+                  key={t}
+                  role="tab"
+                  type="button"
+                  aria-selected={tab === t}
+                  onClick={() => (t === 'search' ? openSearch() : setTab(t))}
+                  className={`flex-1 px-3 py-2 capitalize ${
+                    tab === t ? 'border-b-2 border-indigo-500 font-medium' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {tab === 'outline' && <OutlinePanel outline={src.outline} page={page} onGo={goClamped} pending={src.outlinePending} />}
+              {tab === 'pages' && pdf && <PagesPanel pdf={pdf} page={page} visualPages={visual} onGo={goClamped} />}
+              {tab === 'search' && (
+                <SearchPanel indexKey={src.indexKey} bytes={bytes} filename={src.filename} onGo={goClamped} inputRef={searchInputRef} />
+              )}
+            </div>
+          </aside>
+        )}
+
+        <main ref={mainRef} className="min-w-0 flex-1 overflow-auto" aria-label="Page view">
+          <div className="flex justify-center p-6" style={{ minWidth: pageWidth + 48 }}>
+            {pdfError && <LoadError message={`Could not open this PDF: ${pdfError}`} />}
+            {!pdf && !pdfError && <p className="p-8 text-slate-500">Opening PDF…</p>}
+            {pdf && (
+              // react-pdf suspends while it loads its own parts; a boundary here keeps the
+              // reader (and its open PDF) mounted instead of the whole app.
+              <Suspense fallback={<div style={{ width: pageWidth, height: pageWidth * 0.7 }} className="bg-white" />}>
+                <PdfPage
+                  pdf={pdf}
+                  pageNumber={page}
+                  width={pageWidth}
+                  renderAnnotationLayer={false}
+                  renderTextLayer
+                  className="shadow-lg"
+                  loading={<div style={{ width: pageWidth, height: pageWidth * 0.7 }} className="bg-white" />}
+                  error={<p className="p-8 text-red-600">Could not render this page.</p>}
+                />
+              </Suspense>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  )
+}
+
+/** A saved document: #doc-<id>-p<n>. */
+export function DocReader({ id, page }: { id: string; page: number }) {
+  const { platform, repo } = useApp()
+  const [phase, setPhase] = useState('Loading document…')
+  const loaded = useLoad(`doc-${id}`, async () => {
+    setPhase('Loading document…')
+    const doc = await repo.getDoc(id)
+    if (!doc) return null
+    const course: Course | null = await repo.getCourse(doc.courseId).catch(() => null)
+    setPhase('Loading PDF…')
+    const bytes = await platform.files.load(doc.assetId)
+    return { doc, course, bytes }
+  })
+  const docRef = useRef<StudyDoc | null>(null)
+
+  // Record the open once, and keep the latest row for page saves.
+  useEffect(() => {
+    const d = loaded.data?.doc
+    if (!d) return
+    docRef.current = { ...d, lastOpenedAt: Date.now() }
+    repo.saveDoc(docRef.current).catch(() => undefined)
+  }, [loaded.data, repo])
+
+  const go = useCallback((p: number) => navigate({ name: 'doc', id, page: p }), [id])
+  const onSettle = useCallback(
+    (p: number) => {
+      const d = docRef.current
+      if (!d || d.lastPage === p) return
+      docRef.current = { ...d, lastPage: p }
+      repo.saveDoc(docRef.current).catch(() => undefined) // F-13; the store skips unchanged writes
+    },
+    [repo],
+  )
+
+  if (loaded.error)
+    return (
+      <Page>
+        <TopBar />
+        <LoadError message={loaded.error} onRetry={loaded.reload} />
+      </Page>
+    )
+  if (loaded.loading || loaded.data === undefined)
+    return (
+      <Page>
+        <TopBar />
+        <p className="p-6 text-slate-500" role="status">
+          {phase}
+        </p>
+      </Page>
+    )
+  if (loaded.data === null)
+    return (
+      <Page>
+        <TopBar />
+        <p className="p-6">
+          This document doesn’t exist (it may have been deleted).{' '}
+          <a className="underline" href="#library">
+            Back to the library
+          </a>
+        </p>
+      </Page>
+    )
+  const { doc, course, bytes } = loaded.data
+  return (
+    <Reader
+      key={doc.id}
+      // The index key includes the asset, so a replaced file gets a fresh index.
+      indexKey={`${doc.id}:${doc.assetId}`}
+      filename={doc.filename}
+      bytes={bytes}
+      outline={doc.outline}
+      visualPages={doc.visualPages}
+      crumbs={[...(course ? [{ label: course.name, to: routeHash({ name: 'course', id: course.id }) }] : []), { label: doc.filename }]}
+      page={page}
+      go={go}
+      onSettle={onSettle}
+    />
+  )
+}
+
+/** A PDF opened without saving: #read-p<n>. Lives in memory for this page load. */
+export function LocalReader({ page }: { page: number }) {
+  const local = getLocalPdf()
+  const [info, setInfo] = useState<{ outline: OutlineItem[]; visualPages: number[] } | null>(null)
+  useEffect(() => {
+    if (!local) return
+    let alive = true
+    ingestPdf(local.bytes, local.name, 'full').then(
+      (r) => {
+        primeIndex(`local:${local.name}`, r.pages)
+        if (alive) setInfo({ outline: r.outline, visualPages: r.visualPages })
+      },
+      () => alive && setInfo({ outline: [], visualPages: [] }),
+    )
+    return () => {
+      alive = false
+    }
+  }, [local])
+  const go = useCallback((p: number) => navigate({ name: 'read', page: p }), [])
+  if (!local)
+    return (
+      <Page>
+        <TopBar />
+        <div className="flex flex-wrap items-center gap-3 p-6">
+          <span>An unsaved PDF only stays open until the page reloads.</span>
+          <OpenWithoutSaving label="Open it again" />
+        </div>
+      </Page>
+    )
+  return (
+    <Reader
+      key={`local:${local.name}`}
+      indexKey={`local:${local.name}`}
+      filename={local.name}
+      bytes={local.bytes}
+      outline={info?.outline ?? []}
+      outlinePending={!info}
+      visualPages={info?.visualPages ?? []}
+      crumbs={[{ label: local.name }]}
+      page={page}
+      go={go}
+      notice="Not saved: this PDF closes when the page reloads."
+    />
+  )
+}

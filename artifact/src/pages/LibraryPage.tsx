@@ -1,0 +1,189 @@
+// Adapted from frontend/src/pages/LibraryPage.tsx: courses come from the Platform
+// store, links are hash routes, and a PDF can be opened without saving (A-02).
+import { useRef, useState, type FormEvent } from 'react'
+import { button, input, LoadError, Page, primaryButton, TopBar, UsageNote } from '../components/Layout.tsx'
+import { useApp } from '../lib/appContext.ts'
+import { errorText, useLoad } from '../lib/load.ts'
+import { examCountdown, relativeTime } from '../lib/format.ts'
+import { MODES, newId, type Course, type Mode } from '../lib/model.ts'
+import { setLocalPdf } from '../lib/localPdf.ts'
+import { navigate, routeHash } from '../lib/router.ts'
+
+function NewCourseForm({ onCreated }: { onCreated: (c: Course) => void }) {
+  const { repo } = useApp()
+  const [name, setName] = useState('')
+  const [mode, setMode] = useState<Mode>('course')
+  const [deadline, setDeadline] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!name.trim()) return
+    setBusy(true)
+    setError(null)
+    const course: Course = {
+      id: newId(),
+      name: name.trim().slice(0, 200),
+      mode,
+      deadline: deadline || null,
+      teachingLanguage: 'auto',
+      createdAt: Date.now(),
+      lastOpenedAt: null,
+    }
+    try {
+      await repo.saveCourse(course)
+      onCreated(course)
+    } catch (err) {
+      setError(errorText(err))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-wrap items-end gap-3" aria-label="New course">
+      <label className="flex flex-col gap-1 text-sm">
+        Course name
+        <input
+          className={`${input} w-64`}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Operating Systems"
+          dir="auto"
+          required
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-sm">
+        Mode
+        <select className={input} value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
+          {MODES.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex flex-col gap-1 text-sm">
+        Exam date (optional)
+        <input type="date" className={input} value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+      </label>
+      <button type="submit" className={primaryButton} disabled={busy || !name.trim()}>
+        Create course
+      </button>
+      {error && <p className="w-full text-sm text-red-600">{error}</p>}
+    </form>
+  )
+}
+
+interface CourseSummary {
+  course: Course
+  docCount: number
+  pageCount: number
+}
+
+function CourseCard({ summary }: { summary: CourseSummary }) {
+  const { course } = summary
+  const countdown = examCountdown(course.deadline)
+  return (
+    <a
+      href={routeHash({ name: 'course', id: course.id })}
+      className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 transition-shadow hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="font-semibold" dir="auto">
+          {course.name}
+        </h3>
+        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          {course.mode}
+        </span>
+      </div>
+      <p className="text-sm text-slate-600 dark:text-slate-400">
+        {summary.docCount} {summary.docCount === 1 ? 'PDF' : 'PDFs'} · {summary.pageCount} pages
+      </p>
+      <div className="mt-auto flex items-center justify-between text-sm text-slate-500">
+        <span>Last studied {relativeTime(course.lastOpenedAt)}</span>
+        {countdown && <span className="font-medium text-indigo-600 dark:text-indigo-400">{countdown}</span>}
+      </div>
+    </a>
+  )
+}
+
+/** A-02: read any PDF without saving it, whatever the platform can do. */
+export function OpenWithoutSaving({ label = 'Open a PDF without saving' }: { label?: string }) {
+  const ref = useRef<HTMLInputElement>(null)
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <span className="inline-flex items-center gap-2">
+      <button type="button" className={button} onClick={() => ref.current?.click()}>
+        {label}
+      </button>
+      {error && <span className="text-sm text-red-600">{error}</span>}
+      <input
+        ref={ref}
+        type="file"
+        accept="application/pdf,.pdf"
+        hidden
+        onChange={async (e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (!file) return
+          setError(null)
+          try {
+            setLocalPdf({ name: file.name, bytes: await file.arrayBuffer() })
+            navigate({ name: 'read', page: 1 })
+          } catch (err) {
+            setError(errorText(err))
+          }
+        }}
+      />
+    </span>
+  )
+}
+
+export default function LibraryPage() {
+  const { platform, repo } = useApp()
+  const canSave = platform.capabilities.db.available
+  const courses = useLoad('library', async (): Promise<CourseSummary[]> => {
+    if (!canSave) return []
+    const [cs, docs] = await Promise.all([repo.listCourses(), repo.listDocs()])
+    return cs.map((course) => {
+      const mine = docs.filter((d) => d.courseId === course.id)
+      return { course, docCount: mine.length, pageCount: mine.reduce((n, d) => n + d.pageCount, 0) }
+    })
+  })
+
+  return (
+    <Page>
+      <TopBar>
+        <span className="ms-auto">
+          <UsageNote />
+        </span>
+      </TopBar>
+      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-8">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
+          <OpenWithoutSaving />
+        </div>
+        {canSave && (
+          <section className="mb-8 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="mb-3 font-semibold">New course</h2>
+            <NewCourseForm onCreated={(c) => navigate({ name: 'course', id: c.id })} />
+          </section>
+        )}
+
+        {courses.error && <LoadError message={courses.error} onRetry={courses.reload} />}
+        {courses.loading && !courses.data && <p className="text-slate-500">Loading your courses…</p>}
+        {canSave && courses.data && courses.data.length === 0 && (
+          <p className="text-slate-500">No courses yet. Create one, then drop your lecture PDFs into it.</p>
+        )}
+        {courses.data && courses.data.length > 0 && (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="course-grid">
+            {courses.data.map((s) => (
+              <CourseCard key={s.course.id} summary={s} />
+            ))}
+          </div>
+        )}
+      </main>
+    </Page>
+  )
+}

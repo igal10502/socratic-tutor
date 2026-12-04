@@ -4,11 +4,21 @@ import App from './App.tsx'
 import './index.css'
 import { createPlatform } from './platform/index.ts'
 
-const root = createRoot(document.getElementById('root')!)
+// Theme: keep a data-theme the host set; otherwise follow the system setting.
+const root = document.documentElement
+if (!root.dataset.theme && typeof matchMedia === 'function') {
+  const mq = matchMedia('(prefers-color-scheme: dark)')
+  const apply = () => (root.dataset.theme = mq.matches ? 'dark' : 'light')
+  apply()
+  mq.addEventListener?.('change', apply)
+}
+
+const container = document.getElementById('root')!
+const reactRoot = createRoot(container)
 
 createPlatform().then(
   (platform) =>
-    root.render(
+    reactRoot.render(
       <StrictMode>
         <App platform={platform} />
       </StrictMode>,
@@ -16,6 +26,6 @@ createPlatform().then(
   (e: unknown) => {
     const p = document.createElement('p')
     p.textContent = `StudyDesk could not start: ${e instanceof Error ? e.message : String(e)}`
-    document.getElementById('root')!.replaceChildren(p)
+    container.replaceChildren(p)
   },
 )

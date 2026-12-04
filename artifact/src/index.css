@@ -1,21 +1,16 @@
 @import "tailwindcss";
 
-/* Light and dark themes follow data-theme on the root element (SPEC.md section 9). */
+/* Light and dark themes follow data-theme on the root element (SPEC.md section 9).
+   main.tsx sets it from the system setting unless the host already set it. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
 :root {
   color-scheme: light;
-  --bg: #ffffff;
-  --fg: #0f172a;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0f172a;
-  --fg: #e2e8f0;
-}
-body {
-  background: var(--bg);
-  color: var(--fg);
 }
 :focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid #6366f1;
   outline-offset: 2px;
 }

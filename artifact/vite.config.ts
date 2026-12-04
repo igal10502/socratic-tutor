@@ -16,6 +16,9 @@ export default defineConfig({
     // The tutor prompt is read at build time from ../backend/prompts (SPEC.md 2.3).
     fs: { allow: ['..'] },
   },
+  // Pre-bundle pdf.js up front so the dev server doesn't reload the page the first
+  // time a reader or the ingest worker imports it.
+  optimizeDeps: { include: ['pdfjs-dist', 'react-pdf'] },
   build: {
     outDir,
     emptyOutDir: true,
