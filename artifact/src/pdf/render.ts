@@ -67,6 +67,11 @@ export async function pageAndCropJpeg(
   return [page, await toJpeg(crop)]
 }
 
+/** A page with (almost) no text layer: a scan or a photo (F-22). */
+export function isTextless(text: string): boolean {
+  return text.replace(/\s+/g, '').length < 20
+}
+
 /** Plain page text from pdf.js, for the tutor's context (re-extracted, never stored). */
 export async function pageText(pdf: PDFDocumentProxy, n: number): Promise<string> {
   const page = await pdf.getPage(n)

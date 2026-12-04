@@ -22,10 +22,19 @@ import type { Course, OutlineItem, Skill, StudyDoc } from '../lib/model.ts'
 import { activeOutlineIndex, readPref, stepZoom, writePref } from '../lib/reader.ts'
 import { navigate, routeHash } from '../lib/router.ts'
 import { loadPdf } from '../pdf/pdfjs.ts'
-import { getIndex, primeIndex } from '../search/docIndex.ts'
+import { getIndex, primeIndex, rememberPageText } from '../search/docIndex.ts'
+import { isTextless, pageText } from '../pdf/render.ts'
+import { validateVision } from '../tutor/calls.ts'
 import type { SearchHit } from '../search/index.ts'
 import type { Figure } from '../tutor/calls.ts'
 import { FigureOverlay } from '../tutor/FigureOverlay.tsx'
+import { RegionSelect } from '../tutor/RegionSelect.tsx'
+import { HighlightLayer } from '../notes/HighlightLayer.tsx'
+import { NotesPanel } from '../notes/NotesPanel.tsx'
+import { SelectionBar } from '../notes/SelectionBar.tsx'
+import { useSelectionSnapshot } from '../notes/useSelectionSnapshot.ts'
+import { useNotes } from '../notes/useNotes.ts'
+import type { Note } from '../lib/model.ts'
 import { SkillPanel } from '../tutor/SkillPanel.tsx'
 import { TutorPane, type TutorTab } from '../tutor/TutorPane.tsx'
 import { useChat, useExplain, useVision, type StudyDoc as Study } from '../tutor/useStudy.ts'
@@ -48,7 +57,7 @@ function readWidth(): number {
     return TUTOR_DEFAULT
   }
 }
-type Tab = 'outline' | 'pages' | 'search' | 'skills'
+type Tab = 'outline' | 'pages' | 'search' | 'notes' | 'skills'
 
 function useElementWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null)
@@ -348,10 +357,54 @@ function usePageSelection(root: RefObject<HTMLElement | null>) {
   }, [root])
 }
 
+/** A scanned page (F-22): offer to have Claude read it, then show what it read. */
+function ScanNotice(p: {
+  read: string | null
+  running: boolean
+  canRead: boolean
+  reason: string | null
+  error: string | null
+  shown: boolean
+  onShow: () => void
+  onRead: () => void
+  narrow: boolean
+}) {
+  return (
+    <div className={`mx-auto mt-3 flex max-w-2xl flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100 ${p.narrow ? 'mx-2' : ''}`}>
+      {p.read ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 flex-1">Scanned page: its text was read by Claude, so search, explanations and questions use it.</span>
+          <button type="button" className={button} onClick={p.onShow} aria-expanded={p.shown}>
+            {p.shown ? 'Hide text' : 'Show text'}
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 flex-1">
+            This page is a scan or a photo: it has no text to search or quote.
+            {p.canRead ? ' Claude can read it (one call, on your plan).' : p.reason ? ` ${p.reason}` : ''}
+          </span>
+          {p.canRead && (
+            <button type="button" className={button} onClick={p.onRead} disabled={p.running}>
+              {p.running ? 'Reading…' : 'Read this page'}
+            </button>
+          )}
+        </div>
+      )}
+      {p.error && !p.read && <span className="text-xs text-red-700 dark:text-red-300">{p.error}</span>}
+      {p.read && p.shown && (
+        <div className="max-h-72 overflow-auto rounded border border-amber-200 bg-white p-2 whitespace-pre-wrap text-slate-800 dark:border-amber-500/30 dark:bg-slate-900 dark:text-slate-100" dir="auto">
+          {p.read}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
   const { pdf, bytes, go, saved } = src
   const { repo, platform } = useApp()
-  const tabs: Tab[] = saved ? ['outline', 'pages', 'search', 'skills'] : ['outline', 'pages', 'search']
+  const tabs: Tab[] = saved ? ['outline', 'pages', 'search', 'notes', 'skills'] : ['outline', 'pages', 'search']
   const [tab, setTab] = useState<Tab>(() => readPref('reader.tab', 'outline', tabs))
   const [zoom, setZoom] = useState(1)
   const [sidebar, setSidebar] = useState(true)
@@ -367,6 +420,8 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
     return () => clearTimeout(t)
   }, [tutorWidth])
   const [showFigures, setShowFigures] = useState(false)
+  /** "Drag a box to explain" is on (F-32). */
+  const [boxMode, setBoxMode] = useState<number | null>(null)
   // Phone layout: one pane at a time.
   const narrow = useNarrow()
   const [pane, setPane] = useState<'contents' | 'page' | 'tutor'>(intent ? 'tutor' : 'page')
@@ -374,12 +429,43 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
   const pageRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const getSelection = usePageSelection(pageRef)
+  const notes = useNotes(saved?.doc.id ?? null)
+
+  // Scanned pages (F-22): text Claude read from them in earlier visits feeds search
+  // and the tutor; a page with no text layer offers "Read this page".
+  const savedDocId = saved?.doc.id
+  useEffect(() => {
+    if (!savedDocId) return
+    repo.listPages(savedDocId).then(
+      (recs) => {
+        for (const r of recs) {
+          const v = validateVision(r.vision)
+          if (v?.ocrText) rememberPageText(src.indexKey, r.n, v.ocrText)
+        }
+      },
+      () => undefined,
+    )
+  }, [savedDocId, repo, src.indexKey])
+  const [textless, setTextless] = useState<Record<number, boolean>>({})
+  const [showRead, setShowRead] = useState(false)
+  const [focusNote, setFocusNote] = useState<string | null>(null)
 
   const pageCount = pdf.numPages
   const page = clamp(src.page, 1, pageCount)
   useEffect(() => {
     if (src.page !== page) go(page)
   }, [src.page, page, go])
+
+  useEffect(() => {
+    let alive = true
+    pageText(pdf, page).then(
+      (t) => alive && setTextless((m) => (m[page] === isTextless(t) ? m : { ...m, [page]: isTextless(t) })),
+      () => undefined,
+    )
+    return () => {
+      alive = false
+    }
+  }, [pdf, page])
 
   const onSettle = src.onSettle
   useEffect(() => {
@@ -487,6 +573,20 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
   const figuresHere = vision.result?.figures.filter((f) => f.bbox) ?? []
   // "Figures" on visual-heavy pages, or wherever the vision pass found some (SPEC.md 9).
   const figuresButton = tutorAvailable && (visual.has(page) || figuresHere.length > 0)
+  const canBox = tutorAvailable && platform.capabilities.images.available
+  const boxing = boxMode === page
+  const [snap, clearSnap] = useSelectionSnapshot(pageRef, !boxing)
+  const notesHere = notes.notes.filter((n) => n.page === page && n.rects.length > 0)
+  const openNote = (n: Note) => {
+    setSidebar(true)
+    setTab('notes')
+    setPane('contents')
+    setFocusNote(n.id)
+  }
+  const endSelection = () => {
+    document.getSelection()?.removeAllRanges()
+    clearSnap()
+  }
 
   return (
     <div className="flex h-screen flex-col bg-slate-50 text-[15px] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -559,6 +659,20 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
               {vision.status === 'running' ? 'Finding…' : 'Figures'}
             </button>
           )}
+          {canBox && (
+            <button
+              type="button"
+              className={button}
+              aria-pressed={boxing}
+              title="Drag a box over any part of the page to have it explained"
+              onClick={() => {
+                setBoxMode(boxing ? null : page)
+                if (narrow) setPane('page')
+              }}
+            >
+              {narrow ? '▭' : 'Explain area'}
+            </button>
+          )}
           {tutorAvailable && !narrow && (
             <button type="button" className={button} onClick={() => setTutorOpen((o) => !o)} aria-pressed={tutorOpen}>
               Tutor
@@ -623,6 +737,7 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
               {tab === 'search' && (
                 <SearchPanel indexKey={src.indexKey} bytes={bytes} filename={src.filename} onGo={goFromPanel} inputRef={searchInputRef} />
               )}
+              {tab === 'notes' && saved && <NotesPanel notes={notes} docName={src.filename} page={page} onGo={goFromPanel} focusId={focusNote} />}
               {tab === 'skills' && saved && (
                 <SkillPanel
                   study={study}
@@ -641,6 +756,21 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
         )}
 
         <main ref={mainRef} className={`min-w-0 flex-1 overflow-auto ${narrow && pane !== 'page' ? 'hidden' : ''}`} aria-label="Page view">
+          {textless[page] && (
+            <ScanNotice
+              read={vision.result?.ocrText ?? null}
+              running={vision.status === 'running'}
+              canRead={tutorAvailable && platform.capabilities.images.available}
+              reason={(!tutorAvailable ? platform.capabilities.sample.reason : platform.capabilities.images.reason) ?? null}
+              error={vision.status === 'error' ? (vision.error?.message ?? null) : null}
+              shown={showRead}
+              onShow={() => setShowRead((s) => !s)}
+              onRead={() => {
+                void vision.run().then((r) => r?.ocrText && setShowRead(true))
+              }}
+              narrow={narrow}
+            />
+          )}
           <div className={`flex justify-center ${narrow ? 'p-2' : 'p-6'}`} style={{ minWidth: pageWidth + (narrow ? 16 : 48) }}>
             <div ref={pageRef} className="relative">
               {/* react-pdf suspends while it loads its own parts; a boundary here keeps
@@ -657,7 +787,43 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
                   error={<p className="p-8 text-red-600">Could not render this page.</p>}
                 />
               </Suspense>
-              {showFigures && figuresHere.length > 0 && <FigureOverlay figures={figuresHere} onExplain={explainFigure} />}
+              {notesHere.length > 0 && <HighlightLayer notes={notesHere} onOpen={openNote} />}
+              {showFigures && figuresHere.length > 0 && !boxing && <FigureOverlay figures={figuresHere} onExplain={explainFigure} />}
+              {snap && !boxing && (
+                <SelectionBar
+                  snap={snap}
+                  canHighlight={!!saved}
+                  canExplain={tutorAvailable}
+                  onHighlight={(color) => {
+                    notes.add(page, snap.text, snap.boxes, color)
+                    endSelection()
+                  }}
+                  onNote={() => {
+                    const n = notes.add(page, snap.text, snap.boxes)
+                    endSelection()
+                    if (n) openNote(n)
+                  }}
+                  onExplain={() => {
+                    setTutorOpen(true)
+                    setTutorTab('explain')
+                    setPane('tutor')
+                    explain.start({ target: { kind: 'selection', text: snap.text }, page })
+                    endSelection()
+                  }}
+                />
+              )}
+              {boxing && (
+                <RegionSelect
+                  onCancel={() => setBoxMode(null)}
+                  onExplain={(bbox) => {
+                    setBoxMode(null)
+                    setTutorOpen(true)
+                    setTutorTab('explain')
+                    setPane('tutor')
+                    explain.start({ target: { kind: 'region', bbox }, page })
+                  }}
+                />
+              )}
             </div>
           </div>
         </main>

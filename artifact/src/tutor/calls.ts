@@ -140,7 +140,7 @@ export function visionCall(course: CourseContext, page: PageContext): CallSpec {
     '   "bbox": [x, y, w, h], "caption": "<its caption or a short title>",',
     '   "whatItShows": "<one sentence>", "explanation": "<2-4 sentences: how to read it and the idea it teaches>",',
     '   "keyTerms": ["<term>", "..."]}],',
-    ' "ocrText": "<only if the page text layer above is empty or garbled: the page text you can read>"}',
+    ' "ocrText": "<only if the page text layer above is empty or garbled (a scan or a photo): all the text you can read, in reading order, in its own languages (Hebrew stays Hebrew, English stays English)>"}',
     'bbox is the figure\'s box as fractions of the image (0 to 1), from the top-left corner: x, y, width, height.',
     'List every visual element a student could ask about; use "figures": [] if there are none. Don\'t list plain body text.',
   ].join('\n')
@@ -266,6 +266,8 @@ export type ExplainTarget =
   | { kind: 'page' }
   | { kind: 'selection'; text: string }
   | { kind: 'figure'; figure: Figure }
+  /** An area the user dragged a box around (F-32): [x, y, w, h] as fractions of the page. */
+  | { kind: 'region'; bbox: [number, number, number, number] }
   /** After a wrong check answer: re-explain what was missed (skill: Phase 2, step 4). */
   | { kind: 'missed'; skill: string; question: string; answer: string; feedback: string }
 
@@ -308,6 +310,16 @@ export function explainCall(
       '"""',
       `Feedback they were given: ${clip(target.feedback, 1500)}`,
       'Do not ask a new question; the app asks the next one.',
+    ].join('\n')
+  } else if (target.kind === 'region') {
+    images = opts.withImages ? 'page+crop' : 'none'
+    request = [
+      `The user drew a box around part of page ${page.page}. Explain what is inside the box in depth, following "Phase 1: Explain in depth",`,
+      'scoped to that area: what it shows, how to read it, the idea behind it, a small worked example, and how it connects to the rest of the page.',
+      opts.withImages
+        ? 'The first attached image is the whole page; the second is the boxed area cropped from it. If part of it is unreadable, say so instead of guessing.'
+        : 'You cannot see the area; say so, and explain the page text instead.',
+      common,
     ].join('\n')
   } else {
     const f = target.figure

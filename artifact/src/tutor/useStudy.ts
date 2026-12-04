@@ -7,7 +7,8 @@ import { useApp } from '../lib/appContext.ts'
 import type { Course, Skill } from '../lib/model.ts'
 import { actionFor, describeError, toPlatformError } from '../platform/errors.ts'
 import type { ChatTurn, PlatformError } from '../platform/types.ts'
-import { pageAndCropJpeg, pageJpeg, pageText } from '../pdf/render.ts'
+import { isTextless, pageAndCropJpeg, pageJpeg, pageText } from '../pdf/render.ts'
+import { rememberedPageText, rememberPageText } from '../search/docIndex.ts'
 import {
   chatCall,
   explainCall,
@@ -42,9 +43,16 @@ export function courseContext(doc: StudyDoc, page: number): CourseContext {
   }
 }
 
-export async function pageContext(doc: StudyDoc, page: number, vision: VisionResult | null): Promise<PageContext> {
+/** The page's text layer, or for a scanned page the text Claude read from it (F-22). */
+export async function readablePageText(doc: StudyDoc, page: number, vision?: VisionResult | null): Promise<string> {
   const text = await pageText(doc.pdf, page).catch(() => '')
-  return { docName: doc.name, page, pageCount: doc.pdf.numPages, text: text || vision?.ocrText || '', vision }
+  if (!isTextless(text)) return text
+  return vision?.ocrText || rememberedPageText(doc.key, page) || text
+}
+
+export async function pageContext(doc: StudyDoc, page: number, vision: VisionResult | null): Promise<PageContext> {
+  const text = await readablePageText(doc, page, vision)
+  return { docName: doc.name, page, pageCount: doc.pdf.numPages, text, vision }
 }
 
 /** One line of copy plus what the UI should offer, for any tutor failure. */
@@ -98,6 +106,7 @@ export function useVision(doc: StudyDoc, page: number): Vision {
     repo.getPage(doc.docId, page).then(
       (rec) => {
         const result = rec && rec.promptVersion === PROMPT_VERSION.vision ? validateVision(rec.vision) : null
+        if (result?.ocrText) rememberPageText(doc.key, page, result.ocrText)
         visionCache.set(key, result)
         if (alive) setSt({ key, status: result ? 'ready' : 'none', result, error: null })
       },
@@ -106,7 +115,7 @@ export function useVision(doc: StudyDoc, page: number): Vision {
     return () => {
       alive = false
     }
-  }, [key, st.key, st.status, doc.docId, page, repo])
+  }, [key, st.key, st.status, doc.docId, doc.key, page, repo])
 
   const run = useCallback(
     async (signal?: AbortSignal) => {
@@ -120,6 +129,7 @@ export function useVision(doc: StudyDoc, page: number): Vision {
         const raw = await tutor.runJson(visionCall(courseContext(doc, page), ctx), { images: [image], signal })
         const result = validateVision(raw)
         if (!result) throw { code: 'invalid_json', message: 'vision reply had the wrong shape' } satisfies PlatformError
+        if (result.ocrText) rememberPageText(doc.key, page, result.ocrText)
         visionCache.set(k, result)
         if (doc.docId) {
           await repo
@@ -188,14 +198,14 @@ export function useExplain(doc: StudyDoc, vision: Vision, visionPage: number): E
           // alongside the explanation rather than before it: the explanation sees the
           // page image itself. Stop cancels both.
           const v = req.page === visionPage ? vision.result : null
-          if (!v && withImages && req.target.kind !== 'figure' && req.page === visionPage && (vision.status === 'none' || vision.status === 'error')) {
+          if (!v && withImages && (req.target.kind === 'page' || req.target.kind === 'selection') && req.page === visionPage && (vision.status === 'none' || vision.status === 'error')) {
             void vision.run(c.signal)
           }
           const ctx = await pageContext(doc, req.page, v)
           const images = !withImages
             ? []
-            : req.target.kind === 'figure'
-              ? await pageAndCropJpeg(doc.pdf, req.page, req.target.figure.bbox)
+            : req.target.kind === 'figure' || req.target.kind === 'region'
+              ? await pageAndCropJpeg(doc.pdf, req.page, req.target.kind === 'figure' ? req.target.figure.bbox : req.target.bbox)
               : [await pageJpeg(doc.pdf, req.page)]
           if (c.signal.aborted) throw CANCELLED
           const spec = explainCall(courseContext(doc, req.page), ctx, req.target, {

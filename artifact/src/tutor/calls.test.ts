@@ -70,6 +70,11 @@ describe('prompt assembly (SPEC.md 7.1)', () => {
     const f = explainCall(course, page, { kind: 'figure', figure: fig }, { withImages: true })
     expect(f.images).toBe('page+crop')
     expect(f.input.at(-1)?.content).toContain('figure f2 (table: "Big-O")')
+    // F-32: a boxed area sends the page and the crop, and says what the crop is.
+    const region = explainCall(course, page, { kind: 'region', bbox: [0.1, 0.2, 0.3, 0.4] }, { withImages: true })
+    expect(region.images).toBe('page+crop')
+    expect(region.input.at(-1)?.content).toContain('the second is the boxed area cropped from it')
+    expect(explainCall({ ...course, mode: 'cram' }, page, { kind: 'page' }, { withImages: true }).input.at(-1)?.content).toContain('Cram mode')
     expect(chatCall(course, page, '', [], 'hi')).toMatchObject({ cache: false, images: 'none' })
   })
 

@@ -5,12 +5,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApp } from '../lib/appContext.ts'
 import { localDate } from '../lib/format.ts'
 import { timeId, type Course, type Mistake, type Skill, type StudyDoc as DocRecord } from '../lib/model.ts'
-import { pageText } from '../pdf/render.ts'
 import type { PlatformError } from '../platform/types.ts'
 import { gradeCall, questionCall, validateGrade, validateQuestion, type CheckQuestion } from './calls.ts'
 import { applyGrade, cramPlan, defaultFocus, isAdversarial, nextQuestion, targetFor, type Change, type HintRung, type QuestionPlan, type SkillRef, type SkillState } from './engine.ts'
 import { sessionSummary } from './summary.ts'
-import { courseContext, failure, type Failure, type StudyDoc } from './useStudy.ts'
+import { courseContext, failure, readablePageText, type Failure, type StudyDoc } from './useStudy.ts'
 
 export type CheckPhase = 'idle' | 'loading' | 'question' | 'grading' | 'result'
 
@@ -166,7 +165,7 @@ export function useCheck(
       try {
         const nums = skill.pages.filter((r) => r.doc === doc.id).map((r) => r.n).slice(0, 4)
         const pagesHere = nums.length ? nums : [page]
-        const texts = await Promise.all(pagesHere.map(async (n): Promise<[number, string]> => [n, await pageText(study.pdf, n).catch(() => '')]))
+        const texts = await Promise.all(pagesHere.map(async (n): Promise<[number, string]> => [n, await readablePageText(study, n)]))
         if (c.signal.aborted) throw CANCELLED
         const spec = questionCall(courseContext(study, pagesHere[0]), {
           skill: skill.name,

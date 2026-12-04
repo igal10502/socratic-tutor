@@ -44,12 +44,16 @@ export const TEXT_FIXTURES: Record<string, string> = {
   pong: 'pong',
 }
 
-/** A fixture may depend on the request text (e.g. the mock grade reads the answer). */
+/** A fixture may depend on the whole request text (e.g. the mock grade reads the answer). */
 export type JsonFixture = unknown | ((input: string) => unknown)
 
 export const JSON_FIXTURES: Record<string, JsonFixture> = {
   default: { ok: true },
-  vision: {
+  // A page with no text layer (a scan) also gets the text "read" from it (F-22).
+  vision: (input: string) => ({
+    ...(input.includes('(no extractable text on this page)')
+      ? { ocrText: 'Lecture notes (scanned, mock)\nRound robin: every process runs for at most one quantum q.\nתזמון סבב: כל תהליך רץ לכל היותר קוונטום אחד.' }
+      : {}),
     summary: 'A slide with a diagram of a ready queue feeding the CPU, and a small table. (mock)',
     figures: [
       {
@@ -71,7 +75,7 @@ export const JSON_FIXTURES: Record<string, JsonFixture> = {
         keyTerms: ['burst time'],
       },
     ],
-  },
+  }),
   skillMap: {
     subskills: [
       { name: 'Process states', pages: [1, 2, 3, 4] },

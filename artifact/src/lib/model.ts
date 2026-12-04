@@ -108,6 +108,24 @@ export interface Mistake {
   at: number
 }
 
+export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink'
+export const HIGHLIGHT_COLORS: HighlightColor[] = ['yellow', 'green', 'blue', 'pink']
+
+/** A highlight and/or a personal note on a page (F-15). No highlight: rects is empty. */
+export interface Note {
+  id: string
+  docId: string
+  page: number
+  /** The highlighted text ('' for a note on the page as a whole). */
+  quote: string
+  note: string
+  color: HighlightColor
+  /** Highlight boxes as fractions of the page: [x, y, w, h]. */
+  rects: Array<[number, number, number, number]>
+  createdAt: number
+  updatedAt: number
+}
+
 /** Cached per-page results (D-12: written only when there is something to store). */
 export interface PageRecord {
   docId: string
@@ -262,6 +280,24 @@ export function readAttempt(id: string, d: StoreDoc): Attempt {
   }
 }
 
+export function readNote(id: string, d: StoreDoc): Note {
+  const frac = (v: unknown) => Math.min(1, Math.max(0, num(v)))
+  const rects = Array.isArray(d.rects)
+    ? d.rects.flatMap((r): Note['rects'] => (Array.isArray(r) && r.length === 4 ? [[frac(r[0]), frac(r[1]), frac(r[2]), frac(r[3])]] : [])).slice(0, 60)
+    : []
+  return {
+    id,
+    docId: str(d.docId),
+    page: Math.max(1, Math.floor(num(d.page, 1))),
+    quote: str(d.quote).slice(0, 4000),
+    note: str(d.note).slice(0, 10_000),
+    color: HIGHLIGHT_COLORS.includes(d.color as HighlightColor) ? (d.color as HighlightColor) : 'yellow',
+    rects,
+    createdAt: num(d.createdAt),
+    updatedAt: num(d.updatedAt),
+  }
+}
+
 export function readMistake(id: string, d: StoreDoc): Mistake {
   return {
     id,
@@ -342,6 +378,14 @@ export const repo = (store: Store) => ({
     return { docId, n, vision: d.vision ?? null, promptVersion: str(d.promptVersion) }
   },
   savePage: (p: PageRecord) => store.put(pageKey(p.docId, p.n), { ...p } as unknown as StoreDoc),
+  /** Every stored page record of a document (vision results, text read from scans). */
+  async listPages(docId: string): Promise<PageRecord[]> {
+    const prefix = `page_${docId}_`
+    return (await store.list('page'))
+      .filter(([k]) => k.startsWith(prefix))
+      .map(([k, d]) => ({ docId, n: Math.floor(num(Number(k.slice(prefix.length)))), vision: d.vision ?? null, promptVersion: str(d.promptVersion) }))
+      .filter((p) => p.n >= 1)
+  },
   /** Page rows of a document, for deleting them with it. */
   async listPageKeys(docId: string): Promise<string[]> {
     const rows = await store.list('page')
@@ -364,6 +408,20 @@ export const repo = (store: Store) => ({
   async listMistakes(courseId: string): Promise<Mistake[]> {
     const prefix = `mistake_${courseId}_`
     return (await store.list('mistake')).filter(([k]) => k.startsWith(prefix)).map(([k, d]) => readMistake(k.slice(prefix.length), d))
+  },
+
+  saveNote: (n: Note) => {
+    const { id, ...rest } = n
+    return store.put(`note_${n.docId}_${id}`, rest as unknown as StoreDoc)
+  },
+  deleteNote: (n: Note) => store.delete(`note_${n.docId}_${n.id}`),
+  async listNotes(docId: string): Promise<Note[]> {
+    const prefix = `note_${docId}_`
+    return (await store.list('note')).filter(([k]) => k.startsWith(prefix)).map(([k, d]) => readNote(k.slice(prefix.length), d))
+  },
+  /** Note rows of a document, for deleting them with it. */
+  async listNoteKeys(docId: string): Promise<string[]> {
+    return (await store.list('note')).map(([k]) => k).filter((k) => k.startsWith(`note_${docId}_`))
   },
 })
 

@@ -154,6 +154,8 @@ function ExplainTab({ page, explain, vision, getSelection, onCite, pageHref, onS
       ? `${KIND_LABEL[req.target.figure.kind]} on p.${req.page}${req.target.figure.caption ? `: ${req.target.figure.caption}` : ''}`
       : req?.target.kind === 'selection'
         ? `Selection on p.${req.page}`
+        : req?.target.kind === 'region'
+          ? `Boxed area on p.${req.page}`
         : req
           ? `Page ${req.page}`
           : null

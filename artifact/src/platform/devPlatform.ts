@@ -155,8 +155,8 @@ export async function createDevPlatform(opts: DevOptions = {}): Promise<DevPlatf
     askJson: async (input, o) => {
       await begin(input, o)
       const fx = JSON_FIXTURES[o?.fixture ?? 'default'] ?? JSON_FIXTURES.default
-      const lastTurn = typeof input === 'string' ? input : (input[input.length - 1]?.content ?? '')
-      const value = typeof fx === 'function' ? (fx as (s: string) => unknown)(lastTurn) : fx
+      const all = typeof input === 'string' ? input : input.map((t) => t.content).join('\n\n')
+      const value = typeof fx === 'function' ? (fx as (s: string) => unknown)(all) : fx
       await stream(JSON.stringify(value), o)
       return structuredClone(value)
     },
