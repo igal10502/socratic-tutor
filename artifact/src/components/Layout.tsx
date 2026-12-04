@@ -9,7 +9,7 @@ export function TopBar({ children }: { children?: ReactNode }) {
   return (
     <>
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-900">
-        <a href="#library" className="font-semibold tracking-tight hover:text-indigo-600 dark:hover:text-indigo-400">
+        <a href="#library" className="shrink-0 font-semibold tracking-tight hover:text-indigo-600 dark:hover:text-indigo-400">
           StudyDesk
         </a>
         {children}
@@ -42,11 +42,11 @@ export function Crumb({ to, children }: { to?: string; children: ReactNode }) {
         ›
       </span>
       {to ? (
-        <a href={to} className="truncate text-slate-600 hover:underline dark:text-slate-300" dir="auto">
+        <a href={to} className="min-w-8 truncate text-slate-600 hover:underline dark:text-slate-300" dir="auto">
           {children}
         </a>
       ) : (
-        <span className="truncate text-slate-600 dark:text-slate-300" dir="auto">
+        <span className="min-w-8 truncate text-slate-600 dark:text-slate-300" dir="auto">
           {children}
         </span>
       )}
@@ -68,9 +68,9 @@ export function UsageNote() {
   const { calls } = useTutorState(tutor)
   return (
     <span className="text-xs whitespace-nowrap text-slate-500" title="Every tutor answer uses your own Claude usage">
-      <span className="hidden lg:inline">Tutor uses your Claude plan · </span>
+      <span className="hidden xl:inline">Tutor uses your Claude plan · </span>
       {calls} {calls === 1 ? 'call' : 'calls'}
-      <span className="hidden lg:inline"> this session</span>
+      <span className="hidden xl:inline"> this session</span>
     </span>
   )
 }

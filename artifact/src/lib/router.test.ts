@@ -43,3 +43,14 @@ describe('hash router', () => {
     expect(() => routeHash({ name: 'course', id: 'a/b' })).toThrow()
   })
 })
+
+describe('course tools routes (F-20, F-21)', () => {
+  const id = '15401785-3992-418e-b1ce-a172585523ee'
+  it('parses and builds #assess-<id> and #aids-<id>', () => {
+    expect(parseHash(`#assess-${id}`)).toEqual({ name: 'assess', id })
+    expect(parseHash(`#aids-${id}`)).toEqual({ name: 'aids', id })
+    expect(routeHash({ name: 'assess', id })).toBe(`#assess-${id}`)
+    expect(routeHash({ name: 'aids', id })).toBe(`#aids-${id}`)
+    expect(parseHash('#assess-nope').name).toBe('notfound')
+  })
+})

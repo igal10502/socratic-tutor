@@ -113,6 +113,26 @@ Added in phase A4:
   3 in the Check tab, then come back tomorrow, or change its `review.due` in the
   `studydesk-dev-store` IndexedDB (browser dev tools) to today's date.
 
+Added in phase A5 (the rest of the spec's feature list):
+
+- **Highlights and notes:** select text on a page for a small bar: highlight in
+  four colours, add a note, or explain it. The **Notes** tab lists them in page
+  order, searches them, and copies them all as Markdown.
+- **Explain an area:** **Area** in the reader, then drag a box over anything on
+  the page (a diagram, part of a table, a formula) and choose **Explain this
+  area**.
+- **Scanned pages and photos:** a page with no text layer offers **Read this
+  page**. Claude reads it once, and from then on search, explanations and check
+  questions use that text (Hebrew and English).
+- **Final assessment** (course page): 6-10 questions over every subskill, one at
+  a time, no hints, graded together, with a score, per-subskill results, the top
+  3 gaps and a copyable report. Levels change through the engine.
+- **Study aids** (course page): flashcards with a flip view, a one-page cheat
+  sheet, and practice problems with a hidden answer key. Copy them as Markdown or
+  as a CSV for Anki, or **Save as PDF in this course**.
+- In the dev mock, an uploaded image counts as a scan, and the assessment grades
+  answers by keyword like the Check tab ("wrong", "partial").
+
 ## Scripts
 
 | Command | What it does |

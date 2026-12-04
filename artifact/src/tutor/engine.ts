@@ -284,6 +284,58 @@ export function nextQuestion(skills: SkillRef[], focusId: string, s: SessionInfo
   return { skillId: focus.id, targetLevel: target, kind, adversarial: isAdversarial(kind), isReview: false }
 }
 
+// ---------- final assessment (F-20) ----------
+
+export interface AssessmentItem {
+  skillId: string
+  targetLevel: number
+  kind: string
+  adversarial: boolean
+  /** Asks the user to read a diagram, table, trace or code shown in the question. */
+  visual: boolean
+}
+
+export const ASSESS_MIN = 6
+export const ASSESS_MAX = 10
+
+/**
+ * The final assessment (skill: "Final assessment"): 6-10 mixed questions, one per
+ * subskill (with more than 10, the 10 lowest; with fewer than 6, the lowest get a
+ * second), each at that skill's next level, at least one level-5 question (on the
+ * strongest skill) and at least one with a visual to interpret. Map order, so the
+ * questions mix subskills.
+ */
+export function assessmentPlan(skills: SkillRef[], mode: Mode): AssessmentItem[] {
+  if (!skills.length) return []
+  const byLevel = skills.map((k, i) => ({ k, i })).sort((a, b) => a.k.state.level - b.k.state.level || a.i - b.i)
+  const chosen = (skills.length > ASSESS_MAX ? byLevel.slice(0, ASSESS_MAX) : byLevel).sort((a, b) => a.i - b.i).map((x) => x.k)
+  const order = [...chosen]
+  for (let r = 0; order.length < ASSESS_MIN; r++) order.push(byLevel[r % byLevel.length].k)
+  const items: AssessmentItem[] = []
+  let last: string | null = null
+  order.forEach((k, i) => {
+    const target = Math.min(MAX_LEVEL, Math.max(1, k.state.level + 1))
+    const kind = chooseKind(target, mode, i, last)
+    last = kind
+    items.push({ skillId: k.id, targetLevel: target, kind, adversarial: isAdversarial(kind), visual: false })
+  })
+  // At least one level-5 question, on the strongest skill.
+  if (!items.some((q) => q.targetLevel === MAX_LEVEL && q.adversarial)) {
+    const top = items.reduce((best, q, i) => {
+      const lv = skills.find((k) => k.id === q.skillId)!.state.level
+      return lv > best.lv ? { i, lv } : best
+    }, { i: 0, lv: -1 }).i
+    const kind = DRILLS[MAX_LEVEL][top % DRILLS[MAX_LEVEL].length]
+    items[top] = { ...items[top], targetLevel: MAX_LEVEL, kind, adversarial: true }
+  }
+  // And one with a visual: a trace, state table or diagram question if there is one.
+  const visualKinds = ['trace', 'state-table', 'diagram-next-step', 'predict-output']
+  const v = items.findIndex((q) => visualKinds.includes(q.kind))
+  const plain = items.findIndex((q) => !q.adversarial)
+  items[v >= 0 ? v : plain >= 0 ? plain : 0].visual = true
+  return items
+}
+
 function cramPool(skills: SkillRef[], today: string): SkillRef[] {
   const { ranked } = cramPlan(skills)
   return skills.filter((k) => ranked.includes(k.id) || isDue(k.state.review, today))

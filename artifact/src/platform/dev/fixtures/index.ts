@@ -40,6 +40,19 @@ export const TEXT_FIXTURES: Record<string, string> = {
     '',
     'Questions so far? See also [p.3].',
   ].join('\n'),
+  cheatSheet: [
+    '## Scheduling (mock cheat sheet)',
+    '- **Round robin:** each ready process runs at most one quantum $q$, then goes to the back of the queue. [p.5]',
+    '- Worst-case wait: $(n-1)q$.',
+    '',
+    '| Algorithm | Preemptive | Starvation |',
+    '|---|---|---|',
+    '| FCFS | no | no |',
+    '| RR | yes | no |',
+    '',
+    '## 5 things most likely to cost points',
+    '1. Forgetting that a new arrival joins the back of the queue.',
+  ].join('\n'),
   chat: 'Good question (mock). The quantum $q$ is the longest a process runs before it is preempted. [p.1]',
   pong: 'pong',
 }
@@ -88,6 +101,47 @@ export const JSON_FIXTURES: Record<string, JsonFixture> = {
     expected: 'P1 runs 0-4, P2 4-8 (finishes at 8), P3 8-12, then P1 again.',
     rubric: 'Order P1, P2, P3 for the first round; P2 finishes at 8 ms.',
     hints: ['Look at the arrival order on the slide.', 'Each process runs at most one quantum before going to the back of the queue.', 'With q = 2 and two jobs A(3), B(2): A 0-2, B 2-4 (done), A 4-5.'],
+  },
+  // Final assessment (F-20): one question per numbered line of the plan.
+  assessQuestions: (input: string) => {
+    const skills = [...input.matchAll(/^\d+\. Subskill "([^"]+)"/gm)].map((m) => m[1])
+    return {
+      questions: skills.map((s, i) => ({
+        question: `**Q${i + 1} (${s})**: with quantum q = 3 ms and jobs A(5), B(2), C(4) arriving together, when does B finish? (mock)`,
+        expected: 'A runs 0-3, B 3-5 (finishes at 5), C 5-8, then A 8-10, C 10-11.',
+        rubric: 'Arrival order, one quantum each; B finishes at 5 ms.',
+      })),
+    }
+  },
+  // Grades every answer by keyword, like the check grade; skipped answers are wrong.
+  assessGrade: (input: string) => {
+    const answers = [...input.matchAll(/User answer:\n"""\n([\s\S]*?)\n"""/g)].map((m) => m[1].toLowerCase())
+    return {
+      results: answers.map((a) =>
+        a.includes('wrong') || a === '(skipped)'
+          ? { verdict: 'wrong', misconception: 'thinks the shortest job runs first in round robin', feedback: 'Round robin serves jobs in arrival order. (mock)' }
+          : a.includes('partial')
+            ? { verdict: 'partial', feedback: 'Right order, wrong finish time. (mock)' }
+            : { verdict: 'correct', feedback: 'Right. (mock)' },
+      ),
+      topGaps: ['Finish times in round robin (mock)', 'Choosing the quantum (mock)', 'Deadlock conditions (mock)'],
+      examEstimate: input.includes('examEstimate": "<markdown') ? 'About **70%**: answers lose points for missing units. (mock)' : null,
+    }
+  },
+  flashcards: {
+    cards: [
+      { front: 'What is a **time quantum**?', back: 'The longest a process runs before round robin preempts it. (mock)', skill: 'Round robin' },
+      { front: 'Worst-case wait in round robin with $n$ processes?', back: '$(n-1)\\cdot q$ (mock)', skill: 'Round robin' },
+      { front: 'Name the four Coffman conditions.', back: 'Mutual exclusion, hold and wait, no preemption, circular wait. (mock)', skill: 'Deadlock' },
+      { front: 'מהו מצב "מוכן"?', back: 'התהליך מחכה למעבד (ready). (mock)', skill: 'Process states' },
+    ],
+  },
+  practice: {
+    problems: [
+      { skill: 'Round robin', level: 2, problem: 'Trace round robin with q = 2 for A(3), B(4). When does each finish? (mock)', answer: 'A 0-2, B 2-4, A 4-5 (done at 5), B 5-7 (done at 7).' },
+      { skill: 'Deadlock', level: 1, problem: 'Define deadlock in one sentence. (mock)', answer: 'A set of processes each waiting for a resource held by another in the set.' },
+      { skill: 'Process states', level: 2, problem: 'A running process asks for disk I/O. Which state does it go to? (mock)', answer: 'Waiting (blocked) until the I/O completes.' },
+    ],
   },
   // Mock grading: an answer containing wrong or partial gets that verdict.
   grade: (input: string) => {

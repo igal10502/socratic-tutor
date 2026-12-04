@@ -370,33 +370,38 @@ function ScanNotice(p: {
   narrow: boolean
 }) {
   return (
-    <div className={`mx-auto mt-3 flex max-w-2xl flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100 ${p.narrow ? 'mx-2' : ''}`}>
-      {p.read ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="min-w-0 flex-1">Scanned page: its text was read by Claude, so search, explanations and questions use it.</span>
-          <button type="button" className={button} onClick={p.onShow} aria-expanded={p.shown}>
-            {p.shown ? 'Hide text' : 'Show text'}
-          </button>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="min-w-0 flex-1">
-            This page is a scan or a photo: it has no text to search or quote.
-            {p.canRead ? ' Claude can read it (one call, on your plan).' : p.reason ? ` ${p.reason}` : ''}
-          </span>
-          {p.canRead && (
-            <button type="button" className={button} onClick={p.onRead} disabled={p.running}>
-              {p.running ? 'Reading…' : 'Read this page'}
+    <div className={p.narrow ? 'px-2 pt-2' : 'px-4 pt-4'}>
+      <div className="mx-auto flex max-w-2xl flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+        {p.read ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1">Scanned page: its text was read by Claude, so search, explanations and questions use it.</span>
+            <button type="button" className={button} onClick={p.onShow} aria-expanded={p.shown}>
+              {p.shown ? 'Hide text' : 'Show text'}
             </button>
-          )}
-        </div>
-      )}
-      {p.error && !p.read && <span className="text-xs text-red-700 dark:text-red-300">{p.error}</span>}
-      {p.read && p.shown && (
-        <div className="max-h-72 overflow-auto rounded border border-amber-200 bg-white p-2 whitespace-pre-wrap text-slate-800 dark:border-amber-500/30 dark:bg-slate-900 dark:text-slate-100" dir="auto">
-          {p.read}
-        </div>
-      )}
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1">
+              This page is a scan or a photo: it has no text to search or quote.
+              {p.canRead ? ' Claude can read it (one call, on your plan).' : p.reason ? ` ${p.reason}` : ''}
+            </span>
+            {p.canRead && (
+              <button type="button" className={button} onClick={p.onRead} disabled={p.running}>
+                {p.running ? 'Reading…' : 'Read this page'}
+              </button>
+            )}
+          </div>
+        )}
+        {p.error && !p.read && <span className="text-xs text-red-700 dark:text-red-300">{p.error}</span>}
+        {p.read && p.shown && (
+          <div
+            className="max-h-72 overflow-auto rounded border border-amber-200 bg-white p-2 whitespace-pre-wrap text-slate-800 dark:border-amber-500/30 dark:bg-slate-900 dark:text-slate-100"
+            dir="auto"
+          >
+            {p.read}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -664,13 +669,21 @@ function ReaderView(src: ReaderSource & { pdf: PDFDocumentProxy }) {
               type="button"
               className={button}
               aria-pressed={boxing}
+              aria-label="Explain an area of the page"
               title="Drag a box over any part of the page to have it explained"
               onClick={() => {
                 setBoxMode(boxing ? null : page)
                 if (narrow) setPane('page')
               }}
             >
-              {narrow ? '▭' : 'Explain area'}
+              {narrow ? (
+                '▭'
+              ) : (
+                <>
+                  <span className="xl:hidden">Area</span>
+                  <span className="hidden xl:inline">Explain area</span>
+                </>
+              )}
             </button>
           )}
           {tutorAvailable && !narrow && (

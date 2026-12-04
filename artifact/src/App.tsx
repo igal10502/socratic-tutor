@@ -6,6 +6,10 @@ import { useRoute } from './lib/router.ts'
 import CoursePage from './pages/CoursePage.tsx'
 import LibraryPage from './pages/LibraryPage.tsx'
 import ReviewPage from './pages/ReviewPage.tsx'
+
+// Course-wide tools load when opened.
+const AssessPage = lazy(() => import('./pages/AssessPage.tsx'))
+const AidsPage = lazy(() => import('./pages/AidsPage.tsx'))
 import type { DevPlatform } from './platform/devPlatform.ts'
 import type { Platform } from './platform/types.ts'
 
@@ -40,6 +44,10 @@ function Routes() {
       return <LocalReader page={route.page} />
     case 'review':
       return <ReviewPage />
+    case 'assess':
+      return <AssessPage key={route.id} courseId={route.id} />
+    case 'aids':
+      return <AidsPage key={route.id} courseId={route.id} />
     case 'notfound':
       return <Placeholder text="There is nothing at this address." />
   }

@@ -12,13 +12,13 @@ import { daysUntil, examCountdown, formatBytes, localDate, plural } from '../lib
 import { practise } from '../lib/intent.ts'
 import { MODES, type Course, type Mode, type Skill, type StudyDoc } from '../lib/model.ts'
 import { navigate, routeHash } from '../lib/router.ts'
-import { addFiles, deleteCourse, deleteDocument, type ConvertFn, type FileStatus } from '../lib/upload.ts'
+import { addFiles, deleteCourse, deleteDocument, type FileStatus } from '../lib/upload.ts'
+import { convertLazy } from '../lib/convertLazy.ts'
 import { kindLabel } from '../convert/detect.ts'
 import { cramPlan, isDue, overall, suggestCram } from '../tutor/engine.ts'
 import { dueLabel } from '../tutor/review.ts'
 
-// Conversion code (Office renderers, PDF builder, fonts) loads only when needed.
-const convert: ConvertFn = (file, kind, onProgress) => import('../convert/index.ts').then((m) => m.convertToPdf(file, kind, onProgress))
+const convert = convertLazy
 
 function statusText(s: FileStatus): string {
   switch (s.state) {
@@ -257,6 +257,19 @@ export default function CoursePage({ courseId }: { courseId: string }) {
                 </span>
               )}
             </div>
+            {skills.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                <a className={button} href={routeHash({ name: 'assess', id: courseId })}>
+                  Final assessment
+                </a>
+                <a className={button} href={routeHash({ name: 'aids', id: courseId })}>
+                  Study aids
+                </a>
+                {daysLeft !== null && daysLeft >= 0 && daysLeft <= 7 && (
+                  <span className="text-xs text-indigo-600 dark:text-indigo-400">Recommended before the exam: an assessment shows the top gaps.</span>
+                )}
+              </div>
+            )}
             {skills.length === 0 ? (
               <p className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
                 No skill map yet. Open a document and use <b>Build skill map</b> in its Skills tab.

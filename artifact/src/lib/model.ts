@@ -126,6 +126,28 @@ export interface Note {
   updatedAt: number
 }
 
+/** A finished final assessment (F-20). */
+export interface AssessmentRecord {
+  id: string
+  courseId: string
+  score: number
+  total: number
+  topGaps: string[]
+  /** The copyable report text. */
+  report: string
+  at: number
+}
+
+export type AidKind = 'flashcards' | 'cheatSheet' | 'practice'
+
+/** The latest study aid of each kind for a course (F-21); `data` is validated on read. */
+export interface AidRecord {
+  courseId: string
+  kind: AidKind
+  data: unknown
+  at: number
+}
+
 /** Cached per-page results (D-12: written only when there is something to store). */
 export interface PageRecord {
   docId: string
@@ -408,6 +430,32 @@ export const repo = (store: Store) => ({
   async listMistakes(courseId: string): Promise<Mistake[]> {
     const prefix = `mistake_${courseId}_`
     return (await store.list('mistake')).filter(([k]) => k.startsWith(prefix)).map(([k, d]) => readMistake(k.slice(prefix.length), d))
+  },
+
+  saveAssessment: (a: AssessmentRecord) => {
+    const { id, ...rest } = a
+    return store.put(`assessment_${a.courseId}_${id}`, rest as unknown as StoreDoc)
+  },
+  /** Newest first. */
+  async listAssessments(courseId: string): Promise<AssessmentRecord[]> {
+    const prefix = `assessment_${courseId}_`
+    return (await store.list('assessment'))
+      .filter(([k]) => k.startsWith(prefix))
+      .map(([k, d]) => ({
+        id: k.slice(prefix.length),
+        courseId,
+        score: num(d.score),
+        total: Math.max(0, Math.floor(num(d.total))),
+        topGaps: Array.isArray(d.topGaps) ? d.topGaps.filter((g): g is string => typeof g === 'string').slice(0, 3) : [],
+        report: str(d.report).slice(0, 20_000),
+        at: num(d.at),
+      }))
+      .sort((a, b) => b.at - a.at)
+  },
+  saveAid: (a: AidRecord) => store.put(`aid_${a.courseId}_${a.kind}`, { ...a } as unknown as StoreDoc),
+  async getAid(courseId: string, kind: AidKind): Promise<AidRecord | null> {
+    const d = await store.get(`aid_${courseId}_${kind}`)
+    return d ? { courseId, kind, data: d.data ?? null, at: num(d.at) } : null
   },
 
   saveNote: (n: Note) => {

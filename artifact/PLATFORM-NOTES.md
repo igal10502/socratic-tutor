@@ -340,8 +340,67 @@ on the same page. This was the last A1 "Done when" item.
 - **Explain speed:** the user found answers start quickly in both Fast and
   Thorough modes.
 
+## A5: the rest of the spec (user request, 4 December 2026)
+
+- **D-48 Drag a box to explain (F-32).** "Area" in the reader turns the page into
+  a drag surface; the box becomes an explain request with the page image and the
+  crop (`page+crop`, like a figure). It needs image sending; without it the
+  button is hidden.
+- **D-49 Highlights and notes (F-15, F-14).** Selecting text on a page shows a
+  small bar: four highlight colours, Note, and Explain. Highlights are stored as
+  page fractions (`note_<docId>_<id>`), drawn over the page without blocking
+  selection, and deleted with the document. The Notes tab lists them in page
+  order, searches quote and note (the PDF search's normaliser, so Hebrew folds),
+  edits notes (saved half a second after typing stops) and exports Markdown with
+  a Copy button. Saved documents only.
+- **D-50 Scanned pages are read by Claude, not Tesseract (F-22).** The artifact
+  can't fetch OCR language data from a CDN, and bundling Hebrew + English data
+  would add about 20 MB. A page with almost no text layer (under 20 characters)
+  shows a notice and **Read this page**: the vision pass, which already returns
+  `ocrText` for such pages, now asks for all the text in reading order and in
+  its own languages. That text is stored with the page record, loaded again on
+  later visits, added to search, and used as page text by explanations, check
+  questions, the assessment and study aids. One call per page, from a click,
+  never a whole-document pass (SPEC.md 4.1). Uploaded photos and images are
+  scans too.
+- **D-51 Final assessment (F-20)** at `#assess-<courseId>`.
+  - The engine plans it: one question per subskill at its next level (more than
+    10 subskills: the 10 lowest; fewer than 6: the lowest get a second), at
+    least one level-5 adversarial question (the strongest skill) and one with a
+    visual.
+  - Two calls: one writes all the questions, shown one at a time with no hints;
+    one grades every answer at the end and names the top 3 gaps (an exam
+    estimate in exam mode).
+  - Grades go through `applyGrade` in order, as non-review questions with no
+    hints; a skipped answer scores 0 and leaves the level alone. Attempts,
+    misconceptions (deduplicated) and the report are stored
+    (`assessment_<courseId>_<id>`); earlier reports can be reopened.
+  - Answers live in memory: leaving the page loses them (the page says so).
+- **D-52 Study aids (F-21)** at `#aids-<courseId>`: flashcards (flip view,
+  shuffle), a one-page cheat sheet (streamed; "5 things most likely to cost
+  points" in exam and cram mode) and practice problems with the answers hidden.
+  One call each, made from every subskill's pages and the open misconceptions,
+  and the latest of each kind is stored (`aid_<courseId>_<kind>`).
+- **D-53 Exports are Copy buttons; PDFs become course documents.** Downloads
+  are blocked in an artifact (SPEC.md 4.4), so Markdown, the Anki CSV and the
+  reports are copied, with the select-and-Ctrl+C fallback. "Save as PDF in this
+  course" runs the aid's Markdown through the normal upload path (text → PDF), so
+  it appears in the course's documents and opens in the reader. The Anki CSV uses
+  Anki's plain-text import header and HTML fields, with math as `\(…\)`.
+- **D-54 Course material for course-wide calls** (`tutor/material.ts`): up to 2
+  pages per subskill, 1,500 characters each, from any document of the course
+  (opened only for this, then closed), with text read from scans where needed.
+- **Checked in the dev mock (4 December 2026):** two highlights and a note
+  survived a reload, and note search found "FAVOURITE queue". A boxed area was
+  explained with the page (1600×1236) and the crop (1552×484). An uploaded image
+  showed the scan notice; after Read this page, search found its text, in Hebrew
+  too, after a reload. A 6-question assessment scored 3.5 / 6, moved Process
+  states 0 → 1 through the engine and left the skipped skill alone. Flashcards,
+  the cheat sheet and practice problems were made, stayed after a reload, and
+  the practice problems were saved as a 1-page PDF in the course. The study aids
+  page worked at 375 px.
+
 ## Still open
 
-- Nothing from phases A0–A4. Not in this edition's phases yet: final assessment
-  and study aids (F-20, F-21), scanned PDFs (F-22), highlights and notes (F-15),
-  drag-a-box explain (F-32).
+- A5 on claude.ai: whether a highlight drawn on a phone (touch selection) and
+  the Copy buttons behave there, and one real assessment and set of study aids.

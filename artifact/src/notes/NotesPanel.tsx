@@ -23,6 +23,16 @@ function NoteText({ n, onSave, autoFocus }: { n: Note; onSave: (text: string) =>
   useEffect(() => {
     if (autoFocus) ref.current?.focus()
   }, [autoFocus])
+  // Saved shortly after typing stops, so a reload right after typing keeps it.
+  const saveRef = useRef(onSave)
+  useEffect(() => {
+    saveRef.current = onSave
+  }, [onSave])
+  useEffect(() => {
+    if (draft === n.note) return
+    const t = setTimeout(() => saveRef.current(draft), 500)
+    return () => clearTimeout(t)
+  }, [draft, n.note])
   return (
     <textarea
       ref={ref}

@@ -14,6 +14,8 @@ export const PROMPT_VERSION = {
   chat: 'chat-1',
   question: 'question-2',
   grade: 'grade-1',
+  assess: 'assess-1',
+  aids: 'aids-1',
 } as const
 
 export const PAGE_TEXT_CHARS = 6000
@@ -503,6 +505,190 @@ export function validateGrade(v: unknown): GradeReply | null {
   if (!feedback) return null
   const misconception = verdict === 'wrong' ? str(o.misconception, 160) || null : null
   return { verdict, misconception, feedback }
+}
+
+// ---------- final assessment (F-20) ----------
+
+export interface AssessQuestionRequest {
+  skill: string
+  level: number
+  targetLevel: number
+  kind: string
+  adversarial: boolean
+  visual: boolean
+}
+
+export interface AssessQuestion {
+  question: string
+  expected: string
+  rubric: string
+}
+
+/** One call writes every question, in plan order (each still shown one at a time). */
+export function assessQuestionsCall(course: CourseContext, items: AssessQuestionRequest[], material: string): CallSpec {
+  const list = items
+    .map(
+      (q, i) =>
+        `${i + 1}. Subskill "${q.skill}" (level ${q.level}/5) · drill: ${q.kind} (${DRILL_HELP[q.kind] ?? q.kind}) · target level ${q.targetLevel}/5` +
+        (q.adversarial ? ' · adversarial: genuinely tricky' : '') +
+        (q.visual ? ' · include a small visual to interpret (a Mermaid diagram, a table, a trace or code)' : ''),
+    )
+    .join('\n')
+  const request = [
+    `Write the final assessment, following "Final assessment": ${items.length} questions, exactly in this order:`,
+    list,
+    'No hints. Test understanding, not memory: change values, names and scenarios from the material. Never put the answer in a question.',
+    course.mode === 'exam' ? 'Write them in the style of an exam paper for this course.' : '',
+    `Reply with only this JSON: {"questions": [{"question": "<markdown>", "expected": "<the model answer, markdown>", "rubric": "<what a fully correct answer must contain>"}]} with ${items.length} entries.`,
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return { input: turns(instructionsTurn(course), `Course material by subskill:\n"""\n${material}\n"""`, request), tier: 'default', cache: false, images: 'none', fixture: 'assessQuestions' }
+}
+
+export function validateAssessQuestions(v: unknown, count: number): AssessQuestion[] | null {
+  const qs = v && typeof v === 'object' && Array.isArray((v as Record<string, unknown>).questions) ? ((v as Record<string, unknown>).questions as unknown[]) : null
+  if (!qs || qs.length < count) return null
+  const out = qs.slice(0, count).map((q) => {
+    const o = (q ?? {}) as Record<string, unknown>
+    return { question: str(o.question, 4000), expected: str(o.expected, 6000), rubric: str(o.rubric, 2000) }
+  })
+  return out.every((q) => q.question && q.expected) ? out : null
+}
+
+export interface AssessGradeItem {
+  skill: string
+  kind: string
+  question: string
+  expected: string
+  rubric: string
+  /** '' = skipped. */
+  answer: string
+}
+
+export interface AssessGrade {
+  results: Array<{ verdict: 'correct' | 'partial' | 'wrong'; misconception: string | null; feedback: string }>
+  topGaps: string[]
+  examEstimate: string | null
+}
+
+/** One call grades every answer at the end (skill: "Grade each answer only after all are done"). */
+export function assessGradeCall(course: CourseContext, items: AssessGradeItem[]): CallSpec {
+  const body = items
+    .map((q, i) =>
+      [
+        `## Question ${i + 1} · ${q.skill} (${q.kind})`,
+        clip(q.question, 3000),
+        `Model answer: ${clip(q.expected, 3000)}`,
+        `Rubric: ${clip(q.rubric, 1500) || '(match the model answer in substance)'}`,
+        'User answer:',
+        '"""',
+        clip(q.answer, 4000) || '(skipped)',
+        '"""',
+      ].join('\n'),
+    )
+    .join('\n\n')
+  const request = [
+    `Grade all ${items.length} answers of the final assessment. A skipped answer is wrong.`,
+    course.mode === 'exam' ? 'Grade like a strict exam marker; in examEstimate, estimate how these answers would be marked and what loses points.' : 'Be honest: never call a wrong answer right.',
+    'Reply with only this JSON:',
+    `{"results": [{"verdict": "correct|partial|wrong", "misconception": "<only when wrong: the mistaken belief, one short phrase>", "feedback": "<markdown, 1-3 sentences>"}] (${items.length} entries, in order),`,
+    ' "topGaps": ["<the 3 most important gaps, each one sentence>"],',
+    ` "examEstimate": ${course.mode === 'exam' ? '"<markdown: estimated marks and what loses points>"' : 'null'}}`,
+  ].join('\n')
+  return { input: turns(instructionsTurn(course), body, request), tier: 'default', cache: false, images: 'none', fixture: 'assessGrade' }
+}
+
+export function validateAssessGrade(v: unknown, count: number): AssessGrade | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  if (!Array.isArray(o.results) || o.results.length < count) return null
+  const results: AssessGrade['results'] = []
+  for (const r of o.results.slice(0, count)) {
+    const g = validateGrade(r) ?? (r && typeof r === 'object' ? validateGrade({ ...(r as object), feedback: '—' }) : null)
+    if (!g) return null
+    results.push(g)
+  }
+  const topGaps = Array.isArray(o.topGaps) ? o.topGaps.map((g) => str(g, 300)).filter(Boolean).slice(0, 3) : []
+  return { results, topGaps, examEstimate: str(o.examEstimate, 3000) || null }
+}
+
+// ---------- study aids (F-21) ----------
+
+export interface Flashcard {
+  front: string
+  back: string
+  skill: string
+}
+
+export interface PracticeProblem {
+  skill: string
+  level: number
+  problem: string
+  answer: string
+}
+
+const aidsIntro = (material: string) => `Course material by subskill:\n"""\n${material}\n"""`
+
+export function flashcardsCall(course: CourseContext, material: string, misconceptions: string[]): CallSpec {
+  const request = [
+    'Make flashcards for this course, following "Session end" (study aids): 15-25 cards.',
+    'Favour the subskills with the lowest levels, the definitions, invariants, complexities and pitfalls that exams test, and any open misconception below.',
+    misconceptions.length ? `Open misconceptions: ${misconceptions.map((m) => `"${m}"`).join(', ')}.` : '',
+    'Front: a short question or term. Back: a short, exact answer (markdown; KaTeX for math). Keep code identifiers and technical terms in English.',
+    'Reply with only this JSON: {"cards": [{"front": "...", "back": "...", "skill": "<subskill name>"}]}',
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return { input: turns(instructionsTurn(course), aidsIntro(material), request), tier: 'default', cache: false, images: 'none', fixture: 'flashcards' }
+}
+
+export function validateFlashcards(v: unknown): Flashcard[] | null {
+  const cards = v && typeof v === 'object' && Array.isArray((v as Record<string, unknown>).cards) ? ((v as Record<string, unknown>).cards as unknown[]) : null
+  if (!cards) return null
+  const out = cards
+    .map((c) => {
+      const o = (c ?? {}) as Record<string, unknown>
+      return { front: str(o.front, 500), back: str(o.back, 1500), skill: str(o.skill, 120) }
+    })
+    .filter((c) => c.front && c.back)
+    .slice(0, 60)
+  return out.length ? out : null
+}
+
+export function cheatSheetCall(course: CourseContext, material: string, misconceptions: string[]): CallSpec {
+  const request = [
+    'Write a one-page cheat sheet for this course, following "Session end" (study aids): definitions, key formulas and complexities, small key diagrams (Mermaid) or tables, and the gotchas.',
+    course.mode === 'cram' || course.mode === 'exam' ? 'End with "5 things most likely to cost points".' : '',
+    misconceptions.length ? `Address these open misconceptions: ${misconceptions.map((m) => `"${m}"`).join(', ')}.` : '',
+    'Dense and scannable: short headings, bullets, page citations [p.N] where useful. Markdown only, no preamble.',
+  ]
+    .filter(Boolean)
+    .join('\n')
+  return { input: turns(instructionsTurn(course), aidsIntro(material), request), tier: 'default', cache: false, images: 'none', fixture: 'cheatSheet' }
+}
+
+export function practiceCall(course: CourseContext, material: string): CallSpec {
+  const request = [
+    'Write 5-8 practice problems for the next session, following "Session end" (study aids): each on one subskill, at that subskill\'s next level, mixing drill types.',
+    'Problems must not contain their solutions. Give each answer separately; the app hides the answers until asked.',
+    'Reply with only this JSON: {"problems": [{"skill": "<subskill name>", "level": <target level 1-5>, "problem": "<markdown>", "answer": "<markdown: the worked answer>"}]}',
+  ].join('\n')
+  return { input: turns(instructionsTurn(course), aidsIntro(material), request), tier: 'default', cache: false, images: 'none', fixture: 'practice' }
+}
+
+export function validatePractice(v: unknown): PracticeProblem[] | null {
+  const ps = v && typeof v === 'object' && Array.isArray((v as Record<string, unknown>).problems) ? ((v as Record<string, unknown>).problems as unknown[]) : null
+  if (!ps) return null
+  const out = ps
+    .map((p) => {
+      const o = (p ?? {}) as Record<string, unknown>
+      const level = typeof o.level === 'number' ? Math.min(5, Math.max(1, Math.round(o.level))) : 1
+      return { skill: str(o.skill, 120), level, problem: str(o.problem, 4000), answer: str(o.answer, 6000) }
+    })
+    .filter((p) => p.problem && p.answer)
+    .slice(0, 12)
+  return out.length ? out : null
 }
 
 // ---------- citations ----------
