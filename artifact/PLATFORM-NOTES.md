@@ -447,9 +447,10 @@ on the same page. This was the last A1 "Done when" item.
   preview and imported levels, a new subskill, a misconception, exam mode and
   the date.
 
+- **4 December 2026, claude.ai:** the user ran the published artifact
+  (`aa783bc`) and confirmed A6 works.
+
 ## Still open
 
-- A6 on claude.ai: one visual question, one photo answer (from a phone camera)
-  and one RESUME import from a real chat.
 - Not built: P2 step-through tracers (F-24, F-37) and semantic search (F-25).
   F-27 Docker and CI were dropped for this edition (SPEC.md 5).
