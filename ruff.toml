@@ -1,0 +1,2 @@
+# Repo-level ruff config for scripts/; shares the backend's rules.
+extend = "backend/pyproject.toml"
