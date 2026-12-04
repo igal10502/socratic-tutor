@@ -329,6 +329,8 @@ on the same page. This was the last A1 "Done when" item.
   days away suggested cram mode, which reordered the skill map. At 375 px the
   reader, Review, library and course pages worked, and Practise opened the Tutor
   tab with a question.
+- **4 December 2026, claude.ai:** the user ran the published artifact (`b397cb0`)
+  on desktop and on a phone and confirmed both work as intended.
 
 ## Still open
 
@@ -337,5 +339,3 @@ on the same page. This was the last A1 "Done when" item.
 - A2 "Done when": on a real lecture PDF with a diagram, a chart, a table, a
   formula and a code screenshot (kept out of git), every figure gets a full
   explanation in the published artifact.
-- A4 "Done when": the whole loop works on desktop and phone in the published
-  artifact (Claude app or mobile browser).
