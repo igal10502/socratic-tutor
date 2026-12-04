@@ -332,10 +332,16 @@ on the same page. This was the last A1 "Done when" item.
 - **4 December 2026, claude.ai:** the user ran the published artifact (`b397cb0`)
   on desktop and on a phone and confirmed both work as intended.
 
+## Checked on claude.ai after A4 (4 December 2026)
+
+- **A2 "Done when":** on a real lecture with a diagram, a chart, a table, a
+  formula and a code screenshot (kept out of git), the user confirmed every
+  figure gets a full explanation in the published artifact.
+- **Explain speed:** the user found answers start quickly in both Fast and
+  Thorough modes.
+
 ## Still open
 
-- Streaming and time to first text for a long `default`-tier answer with a page
-  image: measure on the first real Explain call in the published artifact.
-- A2 "Done when": on a real lecture PDF with a diagram, a chart, a table, a
-  formula and a code screenshot (kept out of git), every figure gets a full
-  explanation in the published artifact.
+- Nothing from phases A0–A4. Not in this edition's phases yet: final assessment
+  and study aids (F-20, F-21), scanned PDFs (F-22), highlights and notes (F-15),
+  drag-a-box explain (F-32).
