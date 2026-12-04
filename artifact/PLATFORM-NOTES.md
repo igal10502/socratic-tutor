@@ -253,6 +253,8 @@ on the same page. This was the last A1 "Done when" item.
     color) are drawn as elliptical radial fills clipped to the shape.
   - On the real deck: 55 slides convert in 1.2 s in dev (about 1 minute with
     pptx-preview), giving a 6.5 MB PDF with 41 outline headings.
+  - **4 December 2026:** the user re-added the deck in the published artifact
+    (`bf982fe`) and confirmed it now renders correctly.
 
 ## Still open
 
