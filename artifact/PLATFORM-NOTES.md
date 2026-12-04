@@ -8,8 +8,10 @@ taken from it. Runtime contract: 0.2.101.
 origin, under a path like `/_f/<id>/`. The viewer was the owner, with edit rights
 (`isOwner`, `canEdit`, `can("data.write")` and `can("assets.write")` all true).
 
-**Status:** every test that doesn't use Claude passed. The two Claude tests
-(`sample-text`, `sample-image`) were **not run yet**. They gate A2, not A1.
+**Run 2: 13:57**, same page and viewer: the two Claude tests (`sample-text`,
+`sample-image`).
+
+**Status: all 10 tests pass.** Phase A0 is done.
 
 ## Results
 
@@ -17,8 +19,8 @@ origin, under a path like `/_f/<id>/`. The viewer was the owner, with edit right
 |---|---|---|---|
 | V1 | Do `sample`, `db`, `assets`, `user` all resolve non-null? | `use` | **Pass.** All four resolve. The user id is present (24 chars). |
 | V2 | `sample.limits()` | `limits` | **Pass.** `maxPromptBytes` 262144. images: **`maxCount` 4**, `maxInputBytes` 20,000,000, JPEG/PNG/WebP/GIF. tools: `maxCount` 16. `modelTiers`: default, complex, quick, inherit. |
-| V3 | Text sample: time to first text, streaming | `sample-text` | **Not run.** |
-| V4 | Image sample with a generated PNG, via `sample.json` | `sample-image` | **Not run.** |
+| V3 | Text sample: time to first text, streaming | `sample-text` | **Pass.** `"pong"` on the quick tier (`modelTierApplied: "quick"`, not truncated) in 3.46 s. That was the first Claude call of the view, so this time includes the permission prompt. `onText` fired **once**, with the whole answer, and its last `text` equalled the result. |
+| V4 | Image sample with a generated PNG, via `sample.json` | `sample-image` | **Pass.** A 4.6 KB PNG; `sample.json` returned `{"number": 42, "colour": "blue"}` in 1.2 s on the quick tier. Image input and JSON parsing both work. |
 | V5 | db write/read/query/update/delete under `data/users/<uid>` (4.2) | `db-flat` | **Pass.** Each call took about 230–430 ms. `where("_kind", "==", …)` finds the document. `update` merges, and a deleted document reads back as missing. Text like `hello <b>` comes back unchanged, as plain text. |
 | V6 | Nested collections under a per-user document (4.2 [verify]) | `db-nested` | **Pass.** A child document can be written when its parent document doesn't exist, and listing the subcollection finds it. |
 | V7 | `onSnapshot` delivers a confirmed write | `db-live` | **Pass.** Snapshots after a `set`: local pending at 3 ms, then server pending (`fromCache: false`) at 245 ms, then confirmed (`hasPendingWrites: false`, `fromCache: true`) at 487 ms. |
@@ -64,8 +66,17 @@ origin, under a path like `/_f/<id>/`. The viewer was the owner, with edit right
 - **D-9 Model tiers (V2).** `quick`, `default` and `complex` are all offered, as
   SPEC.md DA-2 assumes. `inherit` exists but isn't used.
 
-## Still to verify (before A2)
+- **D-10 Streaming (V3).** A short quick-tier answer arrives as one `onText` call,
+  so the UI never counts on getting several chunks. Each update assigns `text` (as
+  `Platform.ask` already does) and shows "Thinking…" until the first one arrives.
+  Streaming on long default-tier explanations isn't measured yet. A2 checks it on
+  a real explanation and keeps the Stop button either way.
+- **D-11 Images and JSON (V4).** Send page images as `Blob`s in `images` and ask
+  for JSON with `sample.json`. Grading (call e) can use the quick tier as planned:
+  it read the image and answered with valid JSON in about 1 s. Every reply is still
+  validated by hand (SPEC.md 7.1).
 
-- V3 and V4: open the published check page, press the two "(uses Claude)" tests,
-  and paste the copied report. Then record here the time to first text, the
-  streaming behaviour, `modelTierApplied`, and whether the PNG was read correctly.
+## Still open
+
+- Streaming and time to first text for a long `default`-tier answer with a page
+  image (A2, first real Explain call).
