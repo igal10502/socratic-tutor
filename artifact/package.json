@@ -38,7 +38,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "docx": "^9.16.2",
     "jsdom": "^31.0.1",
-    "oxlint": "^1.94.0",
+    "oxlint": "^1.98.0",
     "pptxgenjs": "^4.0.1",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
