@@ -139,8 +139,12 @@ function registerIpc() {
   // patch: { providers?: {id: partial cfg}, routes?: {task: providerId} }
   ipc.handle('ai:settings', async (_e, patch) => {
     const s = readSettings()
-    for (const [id, cfg] of Object.entries(patch?.providers ?? {})) {
-      if (ai.PROVIDERS[id] && cfg && typeof cfg === 'object') s.providers[id] = { ...s.providers[id], ...cfg }
+    try {
+      for (const [id, cfg] of Object.entries(patch?.providers ?? {})) {
+        s.providers[id] = { ...s.providers[id], ...ai.validateProviderPatch(id, cfg) } // throws on anything unsafe
+      }
+    } catch (err) {
+      return { error: { code: err?.code ?? 'invalid_setting', message: String(err?.message ?? err) } }
     }
     for (const [task, id] of Object.entries(patch?.routes ?? {})) {
       if (ai.TASKS.some((t) => t.id === task) && ai.PROVIDERS[id]) s.routes[task] = id

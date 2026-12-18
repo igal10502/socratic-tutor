@@ -135,7 +135,12 @@ function ProviderCard({
       }
     }
     if (info.id === 'ollama') patch.url = url.trim() || undefined
-    await bridge.ai.saveSettings({ providers: { [info.id]: patch } })
+    try {
+      await bridge.ai.saveSettings({ providers: { [info.id]: patch } })
+    } catch (e) {
+      setMsg({ ok: false, text: (e as { message?: string }).message ?? 'Couldn’t save that setting.' })
+      return
+    }
     setMsg({ ok: true, text: 'Saved.' })
     onChanged()
   }
