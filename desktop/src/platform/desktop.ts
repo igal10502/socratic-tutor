@@ -51,7 +51,15 @@ export interface DesktopSettings {
   verified: Partial<Record<ProviderId, number>>
 }
 
+export interface CacheStats {
+  entries: number
+  bytes: number
+  hits: number
+  misses: number
+}
+
 export interface DesktopStatus {
+  cache?: CacheStats
   tasks: TaskInfo[]
   providers: ProviderInfo[]
   status: Record<ProviderId, ProviderStatus>
@@ -82,9 +90,16 @@ export interface DesktopBridge {
     ask(
       id: string,
       input: AskInput,
-      opts: { task?: TaskName; tier?: ModelTier; json?: boolean; images?: Array<{ bytes: Uint8Array; ext: string }> },
+      opts: {
+        task?: TaskName
+        tier?: ModelTier
+        json?: boolean
+        images?: Array<{ bytes: Uint8Array; ext: string }>
+        effort?: 'low' | 'medium' | 'high'
+        cache?: boolean | { gcTime?: number; refresh?: boolean }
+      },
       onEvent?: (ev: DesktopAiEvent) => void,
-    ): Promise<{ text: string; truncated: boolean; provider?: ProviderId }>
+    ): Promise<{ text: string; truncated: boolean; provider?: ProviderId; cached?: boolean }>
     visual(
       id: string,
       req: { title: string; explanation: string; extra?: string },
@@ -92,7 +107,9 @@ export interface DesktopBridge {
     ): Promise<{ html: string; provider?: ProviderId }>
     host(html: string): Promise<string>
     cancel(id: string): void
-    status(): Promise<DesktopStatus>
+    /** force: check again now instead of reusing a result from the last 30 s. */
+    status(force?: boolean): Promise<DesktopStatus>
+    clearCache(): Promise<CacheStats>
     saveSettings(patch: { providers?: Partial<Record<ProviderId, ProviderConfig>>; routes?: Partial<Record<TaskName, ProviderId>> }): Promise<DesktopSettings>
     /** Opens a PowerShell window that installs or signs in to one AI. */
     setup(provider: ProviderId, step: 'install' | 'login'): Promise<{ opened: boolean; script?: string; commands?: string[] }>

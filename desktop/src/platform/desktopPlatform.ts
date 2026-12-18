@@ -64,7 +64,7 @@ export async function createDesktopPlatform(bridge: DesktopBridge): Promise<Plat
       const images = o?.images?.length
         ? await Promise.all(o.images.map(async (b) => ({ bytes: new Uint8Array(await b.arrayBuffer()), ext: EXT[b.type] ?? '.png' })))
         : undefined
-      return await bridge.ai.ask(id, input, { task: o?.task, tier: o?.tier, json, images }, (ev) => {
+      return await bridge.ai.ask(id, input, { task: o?.task, tier: o?.tier, json, images, effort: o?.effort, cache: o?.cache }, (ev) => {
         if (ev.type === 'text' && ev.text != null && !json) o?.onText?.(ev.text)
       })
     } catch (e) {

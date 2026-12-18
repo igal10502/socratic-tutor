@@ -117,6 +117,20 @@ Updates come from GitHub Releases on the **public** repo `igal10502/studydesk-re
 - App window: `contextIsolation`, `sandbox`, no Node in the page, a CSP, IPC sender checks,
   Electron fuses, and every browser permission denied. See [SECURITY.md](../SECURITY.md).
 
+## Performance
+
+- **Saved answers**: requests the app marks as reusable (figures on a page, page
+  explanations, steps) are answered instantly from disk the second time, with no AI usage.
+  **Regenerate** always asks again and replaces the saved answer. Answers are kept up to 7 days
+  (figures 1 day), at most 800 answers / 80 MB, least recently used removed first. See
+  "Saved answers … Clear" at the bottom of AI & tasks.
+- **Fast / Thorough**: *Fast* asks Gemini and ChatGPT for low reasoning effort too
+  (Claude uses a quicker model).
+- **Light app**: heavy parts (PDF engine, diagrams, Office import) load only when used. Only
+  English and Hebrew language packs ship. Installer uses maximum compression. No spell-check
+  dictionary downloads. Starts in under a second.
+- **AI & tasks** reuses its AI check for 30 s; **Check again** forces a fresh one.
+
 ## Security
 
 The renderer is sandboxed with no Node.js, and every IPC request is checked to come from the
