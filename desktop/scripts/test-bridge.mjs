@@ -164,6 +164,10 @@ ok('visuals work on Gemini and on Claude')
 // --- errors ---
 await assert.rejects(ai.ask('FAIL_LOGIN', { settings, task: 'explain' }), (e) => e.code === 'session_expired')
 ok('"not logged in" -> session_expired')
+assert.equal(ai.classify('Error: getaddrinfo ENOTFOUND api.anthropic.com', 'upstream_error').code, 'network')
+assert.equal(ai.classify('TypeError: fetch failed', 'upstream_error').code, 'network')
+assert.equal(ai.classify('something odd', 'upstream_error').code, 'upstream_error')
+ok('no internet -> network (clear message)')
 const missing = { ...settings, providers: { ...settings.providers, codex: { command: 'definitely-not-here-xyz' } } }
 await assert.rejects(ai.ask('x', { settings: missing, provider: 'codex' }), (e) => e.code === 'not_installed' && /Install for ChatGPT/.test(e.message))
 ok('missing CLI -> not_installed with a fix')
@@ -245,7 +249,8 @@ ok('cache is pruned to its size limit (least recently used first)')
 delete process.env.SD_COUNT
 
 const e1 = await ai.ask('x', { settings, provider: 'codex', effort: 'low' })
-assert.match(e1.text, /model_reasoning_effort="low"/)
+assert.match(e1.text, /model_reasoning_effort=low/)
+assert.doesNotMatch(e1.text, /"/)
 const e2 = await ai.ask('x', { settings, provider: 'gemini', effort: 'low' })
 assert.match(e2.text, /effort low/)
 ok('"Fast" mode reaches Codex and Gemini as low effort')

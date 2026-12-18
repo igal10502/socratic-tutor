@@ -403,15 +403,13 @@ export const repo = (store: Store) => ({
   /** Every stored page record of a document (vision results, text read from scans). */
   async listPages(docId: string): Promise<PageRecord[]> {
     const prefix = `page_${docId}_`
-    return (await store.list('page'))
-      .filter(([k]) => k.startsWith(prefix))
+    return (await store.list('page', prefix))
       .map(([k, d]) => ({ docId, n: Math.floor(num(Number(k.slice(prefix.length)))), vision: d.vision ?? null, promptVersion: str(d.promptVersion) }))
       .filter((p) => p.n >= 1)
   },
   /** Page rows of a document, for deleting them with it. */
   async listPageKeys(docId: string): Promise<string[]> {
-    const rows = await store.list('page')
-    return rows.map(([k]) => k).filter((k) => k.startsWith(`page_${docId}_`))
+    return (await store.list('page', `page_${docId}_`)).map(([k]) => k)
   },
   deleteKey: (key: string) => store.delete(key),
 

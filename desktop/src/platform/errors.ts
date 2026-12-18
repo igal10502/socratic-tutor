@@ -103,6 +103,8 @@ export function describeError(err: PlatformError): string {
     case 'timeout_ai':
     case 'invalid_output':
       return err.message
+    case 'network':
+      return 'Couldn’t reach the AI. Check your internet connection, then try again.'
     default:
       return 'The answer was interrupted. Retry when you are ready.'
   }

@@ -89,9 +89,9 @@ export async function createDesktopPlatform(bridge: DesktopBridge): Promise<Plat
       get: (key) => bridge.store.get(key),
       put: (key, doc) => bridge.store.put(key, doc),
       delete: (key) => bridge.store.delete(key),
-      list: (kind) => {
+      list: (kind, prefix) => {
         assertKind(kind)
-        return bridge.store.list(kind)
+        return bridge.store.list(kind, prefix)
       },
     }),
     files: {
