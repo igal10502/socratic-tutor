@@ -94,7 +94,21 @@ export interface Visuals {
   host(html: string): Promise<string>
 }
 
+/** How big a file may be in this edition. */
+export interface FileLimits {
+  /** A stored PDF (also a PDF made from another format). */
+  pdfBytes: number
+  /** A PowerPoint, Word, image or text file before it is turned into a PDF. */
+  convertBytes: number
+  /** Why the limit is what it is, for messages (empty if there's nothing to explain). */
+  why: string
+}
+
+export const WEB_FILE_LIMITS: FileLimits = { pdfBytes: 20 * 1024 * 1024, convertBytes: 60 * 1024 * 1024, why: 'claude.ai’s storage limit' }
+export const DESKTOP_FILE_LIMITS: FileLimits = { pdfBytes: 200 * 1024 * 1024, convertBytes: 300 * 1024 * 1024, why: '' }
+
 export interface Platform {
+  fileLimits: FileLimits
   kind: 'claude' | 'dev' | 'desktop'
   /** Present only where a visual generator is connected (the desktop app). */
   visuals?: Visuals

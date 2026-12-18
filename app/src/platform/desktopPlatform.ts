@@ -4,9 +4,8 @@
 import type { DesktopBridge } from './desktop.ts'
 import { toPlatformError } from './errors.ts'
 import { assertKind, guardedStore } from './store.ts'
-import type { AskInput, AskOptions, AskResult, CapabilityName, CapabilityState, Platform, PlatformError } from './types.ts'
+import { DESKTOP_FILE_LIMITS, type AskInput, type AskOptions, type AskResult, type CapabilityName, type CapabilityState, type Platform, type PlatformError } from './types.ts'
 
-const MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
 const EXT: Record<string, string> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' }
 
@@ -76,6 +75,7 @@ export async function createDesktopPlatform(bridge: DesktopBridge): Promise<Plat
 
   return {
     kind: 'desktop',
+    fileLimits: DESKTOP_FILE_LIMITS,
     capabilities,
     ask: (input, o) => ask(input, o, false),
     askJson: async (input, o) => parseJsonReply((await ask(input, o, true)).text),
@@ -96,7 +96,7 @@ export async function createDesktopPlatform(bridge: DesktopBridge): Promise<Plat
     }),
     files: {
       upload: async (file) => {
-        if (file.size > MAX_UPLOAD_BYTES) {
+        if (file.size > DESKTOP_FILE_LIMITS.pdfBytes) {
           throw { code: 'too_large', message: 'Files are limited to 200 MB each' } satisfies PlatformError
         }
         return bridge.files.upload(await file.arrayBuffer(), file.type || 'application/pdf')

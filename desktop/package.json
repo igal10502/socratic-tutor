@@ -1,7 +1,7 @@
 {
   "name": "studydesk",
   "productName": "StudyDesk",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "StudyDesk desktop: study your course PDFs with Claude explanations and Gemini animations, no API keys.",
   "private": true,
   "type": "module",

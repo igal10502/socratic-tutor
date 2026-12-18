@@ -1,8 +1,9 @@
-// Copied from frontend/src/components/UploadDropzone.tsx; the limit is 20 MB here
+// Copied from frontend/src/components/UploadDropzone.tsx; the size limits come from the platform
 // (assets cap, SPEC.md 4.3), PowerPoint, Word, images and text are accepted too
 // (converted to PDF in the browser), and a `disabledReason` replaces the zone (A-02).
 import { useRef, useState, type DragEvent } from 'react'
 import { ACCEPT } from '../convert/detect.ts'
+import { useApp } from '../lib/appContext.ts'
 
 interface Props {
   onFiles: (files: File[]) => void
@@ -12,6 +13,7 @@ interface Props {
 
 /** F-01: drag-and-drop (or click to choose) one or more files. Unsupported ones are passed on and rejected with a reason. */
 export function UploadDropzone({ onFiles, busy, disabledReason }: Props) {
+  const { platform } = useApp()
   const inputRef = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
 
@@ -62,10 +64,12 @@ export function UploadDropzone({ onFiles, busy, disabledReason }: Props) {
     >
       <p className="font-medium">{busy ? 'Adding files…' : 'Drop files here or click to choose'}</p>
       <p className="mt-1 text-sm text-slate-500">
-        PDF, PowerPoint (.pptx), Word (.docx), images, text or Markdown · up to 300 pages each
+        PDF, PowerPoint (.pptx), Word (.docx), images, text or Markdown · up to 300 pages and {Math.round(platform.fileLimits.pdfBytes / 1024 / 1024)} MB each
       </p>
       <p className="mt-0.5 text-xs text-slate-500">
-        Other formats are turned into a PDF in your browser; keep this tab open while that runs.
+        {platform.kind === 'desktop'
+          ? 'Other formats are turned into a PDF in the app; keep StudyDesk open while that runs.'
+          : 'Other formats are turned into a PDF in your browser; keep this tab open while that runs.'}
       </p>
       <input
         ref={inputRef}

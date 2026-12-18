@@ -7,6 +7,7 @@ import { bestKV, type KV } from './kv.ts'
 import { assertKind, guardedStore } from './store.ts'
 import {
   PLATFORM_CODES,
+  WEB_FILE_LIMITS,
   type AskInput,
   type AskOptions,
   type CapabilityName,
@@ -139,6 +140,7 @@ export async function createDevPlatform(opts: DevOptions = {}): Promise<DevPlatf
 
   return {
     kind: 'dev',
+    fileLimits: WEB_FILE_LIMITS,
     capabilities,
     dev: {
       failNext: (code, extra) => {
@@ -194,8 +196,8 @@ export async function createDevPlatform(opts: DevOptions = {}): Promise<DevPlatf
     files: {
       upload: async (file) => {
         if (off.has('assets')) throw unavailable('Uploading')
-        if (file.size > 20 * 1024 * 1024) {
-          throw { code: 'too_large', message: 'PDFs are limited to 20 MB each here' } satisfies PlatformError
+        if (file.size > WEB_FILE_LIMITS.pdfBytes) {
+          throw { code: 'too_large', message: 'PDFs are limited to 20 MB each on claude.ai' } satisfies PlatformError
         }
         const id = crypto.randomUUID().replace(/-/g, '')
         const bytes = await file.arrayBuffer()

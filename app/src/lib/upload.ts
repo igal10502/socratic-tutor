@@ -4,16 +4,17 @@
 // one file never stops the others. If the row can't be written, the uploaded asset
 // is removed again.
 import { describeError, isPlatformError } from '../platform/errors.ts'
-import type { Platform } from '../platform/types.ts'
+import type { FileLimits, Platform } from '../platform/types.ts'
 import type { ConvertProgress, ConvertResult } from '../convert/index.ts'
 import { detectFile, type FileKind } from '../convert/detect.ts'
 import type { IngestResult } from '../ingest/extract.ts'
 import type { IngestOptions } from '../ingest/index.ts'
 import { newId, type Repo, type StudyDoc } from './model.ts'
 
-export const MAX_PDF_BYTES = 20 * 1024 * 1024
-/** Office and text files may be larger than the PDF made from them (which must fit 20 MB). */
-export const MAX_OTHER_BYTES = 60 * 1024 * 1024
+const mb = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`
+const sizeOf = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
+/** "the limit is 200 MB per PDF" / "the limit is 20 MB per PDF (claude.ai’s storage limit)" */
+const pdfLimitText = (l: FileLimits) => `the limit is ${mb(l.pdfBytes)} per PDF${l.why ? ` (${l.why})` : ''}`
 
 export type IngestFn = (bytes: ArrayBuffer, filename: string, mode: 'full', opts: IngestOptions) => Promise<IngestResult>
 export type ConvertFn = (file: File, kind: Exclude<FileKind, 'pdf'>, onProgress?: (p: ConvertProgress) => void) => Promise<ConvertResult>
@@ -27,11 +28,11 @@ export type FileStatus =
   | { state: 'done'; doc: StudyDoc }
   | { state: 'rejected'; reason: string }
 
-function reason(e: unknown): string {
+function reason(e: unknown, limits: FileLimits): string {
   if (isPlatformError(e)) {
     switch (e.code) {
       case 'too_large':
-        return 'It is over 20 MB, the limit per file here.'
+        return `It is too big: ${pdfLimitText(limits)}.`
       case 'quota_or_state':
         return 'Storage for this artifact is full. Delete a document to make room.'
       case 'unsupported_type':
@@ -62,6 +63,7 @@ export async function addFiles(
   onStatus: (index: number, status: FileStatus) => void,
 ): Promise<StudyDoc[]> {
   const added: StudyDoc[] = []
+  const limits = deps.platform.fileLimits
   for (let i = 0; i < files.length; i++) {
     const file = files[i]
     const reject = (why: string) => onStatus(i, { state: 'rejected', reason: why })
@@ -77,12 +79,12 @@ export async function addFiles(
         continue
       }
       const kind = detected.kind
-      const limit = kind === 'pdf' ? MAX_PDF_BYTES : MAX_OTHER_BYTES
+      const limit = kind === 'pdf' ? limits.pdfBytes : limits.convertBytes
       if (file.size > limit) {
         reject(
           kind === 'pdf'
-            ? `It is ${(file.size / 1024 / 1024).toFixed(1)} MB; the limit here is 20 MB per PDF (the artifact storage cap).`
-            : `It is ${(file.size / 1024 / 1024).toFixed(1)} MB; files to convert are limited to ${MAX_OTHER_BYTES / 1024 / 1024} MB.`,
+            ? `It is ${sizeOf(file.size)}; ${pdfLimitText(limits)}.`
+            : `It is ${sizeOf(file.size)}; files to convert are limited to ${mb(limits.convertBytes)}.`,
         )
         continue
       }
@@ -94,6 +96,10 @@ export async function addFiles(
       } else {
         onStatus(i, { state: 'converting', kind, done: 0, total: 0 })
         const converted = await deps.convert(file, kind, (p) => onStatus(i, { state: 'converting', kind, ...p }))
+        if (converted.pdf.byteLength > limits.pdfBytes) {
+          reject(`Converted, it is ${sizeOf(converted.pdf.byteLength)}; ${pdfLimitText(limits)}. Split the file, or export a smaller PDF and add that.`)
+          continue
+        }
         pdf = converted.pdf.slice().buffer
         // The converted PDF is all page images, so judge visuals from the rendered content.
         visualOverride = converted.visualPages
@@ -130,7 +136,7 @@ export async function addFiles(
       onStatus(i, { state: 'done', doc })
     } catch (e) {
       if (assetId) await deps.platform.files.delete(assetId).catch(() => undefined)
-      reject(reason(e))
+      reject(reason(e, limits))
     }
   }
   return added
