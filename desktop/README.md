@@ -92,6 +92,14 @@ without any key). **Merging code doesn't create an update. A release does:**
    The **Desktop release** workflow tests, builds the installer and publishes the release.
    Installed apps see it under **Check for updates**.
 
+## Back up your courses
+
+**AI & tasks → Backup → Save a backup…** writes one `.studydesk` file with all your courses, notes, progress and PDFs. Use **Restore from a backup…** to bring them back, or to move StudyDesk to another PC.
+
+- Restoring adds what is in the backup and keeps everything that is only on this PC.
+- If something is both on this PC and in the backup, the backup's copy is used. The version on this PC is saved first to `backups/` in the data folder, and you can restore that file to undo.
+- Your AI choices are not included. The file is a normal zip.
+
 ## How it works
 
 ```

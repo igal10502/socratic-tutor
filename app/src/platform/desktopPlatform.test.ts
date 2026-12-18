@@ -68,6 +68,7 @@ function bridge(found: boolean): DesktopBridge {
       saveSettings: vi.fn(),
     },
     openDataFolder: vi.fn(),
+    backup: { export: vi.fn(async () => ({ canceled: true })), import: vi.fn(async () => ({ canceled: true })) },
     updates: { state: vi.fn(), check: vi.fn(), download: vi.fn(), install: vi.fn(), onChange: () => () => {} },
   }
 }

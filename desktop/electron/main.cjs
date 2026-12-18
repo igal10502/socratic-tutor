@@ -4,7 +4,7 @@
 // - Bridges the tutor to the Claude Code and Antigravity CLIs (see ai.cjs). No API keys.
 'use strict'
 
-const { app, BrowserWindow, protocol, shell, net, Menu, session } = require('electron')
+const { app, BrowserWindow, protocol, shell, net, Menu, session, dialog } = require('electron')
 const fs = require('node:fs')
 const fsp = require('node:fs/promises')
 const path = require('node:path')
@@ -15,6 +15,7 @@ const ipc = require('./ipc.cjs')
 const { AnswerCache } = require('./cache.cjs')
 const { writeAtomic, createStore } = require('./store.cjs')
 const { setupUpdater } = require('./updater.cjs')
+const backup = require('./backup.cjs')
 
 const DEV_URL = process.env.STUDYDESK_DEV_URL // set by `npm run app:dev`
 const DIST = path.join(__dirname, '..', 'dist')
@@ -186,6 +187,63 @@ function registerIpc() {
     }
   })
   ipc.handle('app:openData', () => shell.openPath(DATA))
+
+  // ---- Backup: the file is chosen in a native dialog here, never passed in from the page ----
+  let backupBusy = false
+  const once = async (fn) => {
+    if (backupBusy) return { error: 'A backup or restore is already running.' }
+    backupBusy = true
+    try {
+      return await fn()
+    } catch (e) {
+      return { error: e instanceof backup.BackupError ? e.message : `Something went wrong: ${e?.message ?? e}` }
+    } finally {
+      backupBusy = false
+    }
+  }
+  ipc.handle('backup:export', (e) =>
+    once(async () => {
+      const win = BrowserWindow.fromWebContents(e.sender)
+      const day = new Date().toISOString().slice(0, 10)
+      const pick = await dialog.showSaveDialog(win, {
+        title: 'Save a backup of your courses',
+        defaultPath: path.join(app.getPath('documents'), `StudyDesk backup ${day}.studydesk`),
+        filters: [{ name: 'StudyDesk backup', extensions: ['studydesk'] }],
+      })
+      if (pick.canceled || !pick.filePath) return { canceled: true }
+      const out = pick.filePath.endsWith('.studydesk') ? pick.filePath : `${pick.filePath}.studydesk`
+      const r = await backup.exportBackup({ storeDir: STORE_DIR, filesDir: FILES_DIR, out, appVersion: app.getVersion() })
+      return { ...r, path: out }
+    }),
+  )
+  ipc.handle('backup:import', (e) =>
+    once(async () => {
+      const win = BrowserWindow.fromWebContents(e.sender)
+      const pick = await dialog.showOpenDialog(win, {
+        title: 'Restore courses from a backup',
+        defaultPath: app.getPath('documents'),
+        filters: [{ name: 'StudyDesk backup', extensions: ['studydesk'] }],
+        properties: ['openFile'],
+      })
+      if (pick.canceled || !pick.filePaths[0]) return { canceled: true }
+      const file = pick.filePaths[0]
+      const info = await backup.inspectBackup(file)
+      const made = info.createdAt ? ` made on ${new Date(info.createdAt).toLocaleString()}` : ''
+      const ok = await dialog.showMessageBox(win, {
+        type: 'question',
+        buttons: ['Restore', 'Cancel'],
+        defaultId: 0,
+        cancelId: 1,
+        title: 'Restore from backup',
+        message: `Restore ${info.courses} course${info.courses === 1 ? '' : 's'} and ${info.files} file${info.files === 1 ? '' : 's'} from this backup${made}?`,
+        detail:
+          'Courses and notes that are only on this PC are kept. If something is both here and in the backup, the backup’s copy is used, ' +
+          'and the version on this PC is saved first in the Backups folder (Open data folder → backups).',
+      })
+      if (ok.response !== 0) return { canceled: true }
+      return await backup.importBackup({ file, storeDir: STORE_DIR, filesDir: FILES_DIR, safetyDir: path.join(DATA, 'backups'), appVersion: app.getVersion() })
+    }),
+  )
 }
 
 // ---------- Gemini visuals: each one served from app://visual/<id> with its own strict CSP ----------

@@ -3,14 +3,14 @@
 //  - Who does what: pick which AI handles each task (explanations, quizzes, visuals, ...).
 // No API keys anywhere: every AI runs on the account you sign in to on this PC.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { DesktopBridge, DesktopStatus, ProviderConfig, ProviderId, ProviderInfo, ProviderStatus, UpdateState } from '../platform/desktop.ts'
+import type { BackupResult, DesktopBridge, DesktopStatus, ProviderConfig, ProviderId, ProviderInfo, ProviderStatus, UpdateState } from '../platform/desktop.ts'
 import type { TaskName } from '../platform/types.ts'
 import { useApp } from '../lib/appContext.ts'
 import { useModal } from '../lib/useModal.ts'
 import { button, input, primaryButton } from './Layout.tsx'
 
-type Tab = 'ais' | 'tasks' | 'updates'
-const TABS: Tab[] = ['ais', 'tasks', 'updates']
+type Tab = 'ais' | 'tasks' | 'backup' | 'updates'
+const TABS: Tab[] = ['ais', 'tasks', 'backup', 'updates']
 
 const PRESETS: Array<{ label: string; hint: string; routes: Record<TaskName, ProviderId> }> = [
   {
@@ -291,6 +291,71 @@ function useUpdates(bridge: DesktopBridge): [FullUpdateState | null, (patch: Ful
   return [u, (patch) => setU((prev) => ({ ...prev, ...patch }))]
 }
 
+type BackupState = { busy: '' | 'export' | 'import'; result: BackupResult | null; kind: 'export' | 'import' | null }
+
+const mbText = (b?: number) => (b == null ? '' : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
+const plural = (n: number | undefined, one: string) => `${n ?? 0} ${one}${n === 1 ? '' : 's'}`
+
+export function BackupPanel({ bridge }: { bridge: DesktopBridge }) {
+  const [st, setSt] = useState<BackupState>({ busy: '', result: null, kind: null })
+  const run = async (kind: 'export' | 'import') => {
+    setSt({ busy: kind, result: null, kind })
+    let result: BackupResult
+    try {
+      result = await (kind === 'export' ? bridge.backup.export() : bridge.backup.import())
+    } catch (e) {
+      result = { error: String((e as Error)?.message ?? e) }
+    }
+    setSt({ busy: '', result: result.canceled ? null : result, kind })
+  }
+  const r = st.result
+  return (
+    <div className="grid max-w-xl gap-4">
+      <p className="text-slate-300">
+        Save all your courses, notes, progress and PDFs in one <span className="font-mono text-xs">.studydesk</span> file. Keep it somewhere safe, or use it
+        to move StudyDesk to another PC.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={primaryButton} disabled={!!st.busy} onClick={() => void run('export')}>
+          {st.busy === 'export' ? 'Saving backup…' : 'Save a backup…'}
+        </button>
+        <button type="button" className={button} disabled={!!st.busy} onClick={() => void run('import')}>
+          {st.busy === 'import' ? 'Restoring…' : 'Restore from a backup…'}
+        </button>
+      </div>
+      <div aria-live="polite">
+        {st.busy && <p className="text-slate-400">This can take a minute with many PDFs. Keep StudyDesk open.</p>}
+        {r?.error && (
+          <p role="alert" className="rounded-md bg-red-500/10 p-3 text-red-300">
+            {r.error}
+          </p>
+        )}
+        {r && !r.error && st.kind === 'export' && (
+          <div className="rounded-md bg-emerald-500/10 p-3 text-emerald-200">
+            Saved {plural(r.courses, 'course')} and {plural(r.files, 'file')} ({mbText(r.bytes)}).
+            <div className="mt-1 break-all text-xs text-emerald-300/80">{r.path}</div>
+          </div>
+        )}
+        {r && !r.error && st.kind === 'import' && (
+          <div className="flex items-center gap-3 rounded-md bg-emerald-500/10 p-3 text-emerald-200">
+            <span className="flex-1">
+              Restored {plural(r.courses, 'course')} and {plural(r.files, 'file')}.
+              {r.replaced ? ` ${plural(r.replaced, 'item')} on this PC ${r.replaced === 1 ? 'was' : 'were'} replaced; the old version is in the backups folder.` : ''} Reload to
+              see them.
+            </span>
+            <button type="button" className={primaryButton} onClick={() => location.reload()}>
+              Reload
+            </button>
+          </div>
+        )}
+      </div>
+      <p className="text-xs text-slate-400">
+        Restoring adds what is in the backup and keeps everything else. Your AI choices are not part of the backup.
+      </p>
+    </div>
+  )
+}
+
 function UpdatesPanel({ bridge, u, merge }: { bridge: DesktopBridge; u: FullUpdateState | null; merge: (p: FullUpdateState) => void }) {
   if (!u) return <p className="text-slate-400">Checking…</p>
   const busy = u.phase === 'checking' || u.phase === 'downloading'
@@ -483,6 +548,7 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
                 [
                   ['ais', 'Your AIs'],
                   ['tasks', 'Who does what'],
+                  ['backup', 'Backup'],
                   ['updates', updateWaiting ? 'Updates •' : 'Updates'],
                 ] as const
               ).map(([id, label]) => (
@@ -512,9 +578,11 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
                 </div>
               )}
 
+              {tab === 'backup' && <BackupPanel bridge={bridge} />}
+
               {tab === 'updates' && <UpdatesPanel bridge={bridge} u={upd} merge={mergeUpd} />}
 
-              {!st && tab !== 'updates' && <p className="text-slate-400">Checking your AIs…</p>}
+              {!st && (tab === 'ais' || tab === 'tasks') && <p className="text-slate-400">Checking your AIs…</p>}
 
               {st && tab === 'ais' && (
                 <div className="grid gap-3 md:grid-cols-2">

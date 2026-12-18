@@ -73,6 +73,17 @@ export interface DesktopAiEvent {
   bytes?: number
 }
 
+export interface BackupResult {
+  canceled?: boolean
+  error?: string
+  courses?: number
+  files?: number
+  bytes?: number
+  path?: string
+  replaced?: number
+  safety?: string | null
+}
+
 export interface DesktopBridge {
   version: number
   store: {
@@ -80,6 +91,12 @@ export interface DesktopBridge {
     put(key: string, doc: StoreDoc): Promise<void>
     delete(key: string): Promise<void>
     list(kind: string, prefix?: string): Promise<Array<[string, StoreDoc]>>
+  }
+  backup: {
+    /** Asks where to save, then writes a .studydesk file of all courses and files. */
+    export(): Promise<BackupResult>
+    /** Asks for a .studydesk file and for confirmation, then restores it. */
+    import(): Promise<BackupResult>
   }
   files: {
     upload(bytes: ArrayBuffer, contentType: string): Promise<{ id: string; url: string; sizeBytes: number; contentType: string }>
