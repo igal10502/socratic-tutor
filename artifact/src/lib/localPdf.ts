@@ -2,6 +2,8 @@
 export interface LocalPdf {
   name: string
   bytes: ArrayBuffer
+  /** Set when the file was converted to PDF (all page images): visuals judged from the rendered content. */
+  visualPages?: number[]
 }
 
 let current: LocalPdf | null = null

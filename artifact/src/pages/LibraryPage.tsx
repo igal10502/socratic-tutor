@@ -8,6 +8,8 @@ import { errorText, useLoad } from '../lib/load.ts'
 import { examCountdown, localDate, plural, relativeTime } from '../lib/format.ts'
 import { MODES, newId, type Course, type Mode } from '../lib/model.ts'
 import { setLocalPdf } from '../lib/localPdf.ts'
+import { convertLazy } from '../lib/convertLazy.ts'
+import { ACCEPT, detectFile, kindLabel } from '../convert/detect.ts'
 import { navigate, routeHash } from '../lib/router.ts'
 import { isDue, overall } from '../tutor/engine.ts'
 
@@ -125,31 +127,55 @@ function CourseCard({ summary }: { summary: CourseSummary }) {
   )
 }
 
-/** A-02: read any PDF without saving it, whatever the platform can do. */
-export function OpenWithoutSaving({ label = 'Open a PDF without saving' }: { label?: string }) {
+/** A-02: read a file without saving it, whatever the platform can do. Non-PDFs are converted in the browser. */
+export function OpenWithoutSaving({ label = 'Open a file without saving' }: { label?: string }) {
   const ref = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
+  const [status, setStatus] = useState<string | null>(null)
   return (
     <span className="inline-flex items-center gap-2">
-      <button type="button" className={button} onClick={() => ref.current?.click()}>
+      <button type="button" className={button} disabled={status !== null} onClick={() => ref.current?.click()}>
         {label}
       </button>
+      {status && <span className="text-sm text-slate-500">{status}</span>}
       {error && <span className="text-sm text-red-600">{error}</span>}
       <input
         ref={ref}
         type="file"
-        accept="application/pdf,.pdf"
+        accept={ACCEPT}
         hidden
         onChange={async (e) => {
           const file = e.target.files?.[0]
           e.target.value = ''
           if (!file) return
           setError(null)
+          if (file.size === 0) {
+            setError(`${file.name}: The file is empty.`)
+            return
+          }
           try {
-            setLocalPdf({ name: file.name, bytes: await file.arrayBuffer() })
+            const detected = detectFile(file.name, new Uint8Array(await file.slice(0, 4096).arrayBuffer()))
+            if (!detected.ok) {
+              setError(`${file.name}: ${detected.reason}`)
+              return
+            }
+            const kind = detected.kind
+            if (kind === 'pdf') {
+              setLocalPdf({ name: file.name, bytes: await file.arrayBuffer() })
+            } else {
+              const from = kindLabel(kind)
+              setStatus(`Converting from ${from}…`)
+              const converted = await convertLazy(file, kind, (p) =>
+                setStatus(p.total ? `Converting from ${from}: ${p.done} of ${p.total}` : `Converting from ${from}…`),
+              )
+              setLocalPdf({ name: file.name, bytes: converted.pdf.slice().buffer, visualPages: converted.visualPages })
+            }
             navigate({ name: 'read', page: 1 })
           } catch (err) {
-            setError(errorText(err))
+            const convertFailed = (err as { code?: string } | null)?.code === 'convert_failed'
+            setError(`${file.name}: ${convertFailed && err instanceof Error ? err.message : errorText(err)}`)
+          } finally {
+            setStatus(null)
           }
         }}
       />

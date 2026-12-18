@@ -26,7 +26,8 @@ next call fail with any error code. Mock data lives in this browser's IndexedDB
 What works so far (phase A1):
 
 - **Library** (`#library`): create courses and see their PDF and page counts. "Open a
-  PDF without saving" works even when saving or uploading isn't available.
+  file without saving" works even when saving or uploading isn't available; non-PDF
+  files are converted in the browser first, as in a course.
 - **Course** (`#course-<id>`): drop PDFs, PowerPoint (.pptx), Word (.docx), images
   or text/Markdown files, up to 300 pages each.
   - Anything that isn't a PDF is turned into one in the browser
@@ -191,7 +192,7 @@ artifact/
       devPlatform.ts      local mock (A-03); fixtures in dev/fixtures/
       errors.ts           error codes → UI action and one line of copy
     tutor/skill.ts        the tutor prompt, read at build time from
-                          ../backend/prompts/socratic_tutor.md (one source of truth)
+                          ../prompts/socratic_tutor.md (one source of truth)
     pdf/tinyPdf.ts        generates test PDFs in code (no PDFs in git)
 ```
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cutPoints } from './capture.ts'
+import { formatCounter, resolveContent, tableInfo } from './office.ts'
 import { detectFile } from './detect.ts'
 
 const bytes = (...b: number[]) => new Uint8Array(b)
@@ -44,5 +45,55 @@ describe('cutPoints', () => {
 
   it('needs no cut when the content fits one page', () => {
     expect(cutPoints(101, 100, [])).toEqual([])
+  })
+
+  it('leaves room for the page margins', () => {
+    // Page 100, margins 10/10: the first page holds 90 (its own top padding included),
+    // later pages 80, and the last page up to 90 (its own bottom padding included).
+    expect(cutPoints(250, 100, [], { top: 10, bottom: 10 })).toEqual([90, 170])
+    expect(cutPoints(180, 100, [], { top: 10, bottom: 10 })).toEqual([90])
+  })
+
+  it('leaves room for a repeated table header', () => {
+    // A table from 50 to 400 with a 20 px header: pages after the first that start
+    // inside it hold 20 less.
+    const headers = [{ y: 50, h: 20, bottom: 400 }]
+    expect(cutPoints(250, 100, [], { top: 0, bottom: 0 }, headers)).toEqual([100, 180])
+  })
+
+  it('moves a cut above a table row it would split', () => {
+    expect(cutPoints(250, 100, [{ y: 80, h: 30 }])).toEqual([80, 180])
+  })
+})
+
+describe('tableInfo', () => {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+  const tbl = (pr: string, inner = '') => `<w:tbl><w:tblPr>${pr}</w:tblPr><w:tr><w:tc><w:p/>${inner}</w:tc></w:tr></w:tbl>`
+
+  it('reads w:bidiVisual per table, nested tables included, in document order', () => {
+    const xml = `<w:document ${W}><w:body>${tbl('<w:bidiVisual/>', tbl(''))}${tbl('<w:bidiVisual w:val="0"/>')}${tbl('<w:bidiVisual w:val="1"/>')}</w:body></w:document>`
+    expect(tableInfo(xml).map((t) => t.rtl)).toEqual([true, false, false, true])
+  })
+
+  it('counts the leading header rows only', () => {
+    const row = (header: boolean) => `<w:tr>${header ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}<w:tc><w:p/></w:tc></w:tr>`
+    const xml = `<w:document ${W}><w:body><w:tbl><w:tblPr/>${row(true)}${row(true)}${row(false)}${row(true)}</w:tbl></w:body></w:document>`
+    expect(tableInfo(xml)).toEqual([{ rtl: false, headerRows: 2 }])
+  })
+})
+
+describe('list numbers', () => {
+  it('formats counters like CSS list styles', () => {
+    expect([1, 2, 27].map((n) => formatCounter(n))).toEqual(['1', '2', '27'])
+    expect([1, 26, 27].map((n) => formatCounter(n, 'lower-alpha'))).toEqual(['a', 'z', 'aa'])
+    expect(formatCounter(14, 'upper-roman')).toBe('XIV')
+    expect([1, 15, 16, 21, 400].map((n) => formatCounter(n, 'hebrew'))).toEqual(['א', 'טו', 'טז', 'כא', 'ת'])
+  })
+
+  it('fills counters into a computed content value', () => {
+    const values: Record<string, number> = { 'docx-num-10-0': 3, 'docx-num-10-1': 2 }
+    expect(resolveContent('"" counter(docx-num-10-0) ".\\9 "', (n) => values[n])).toBe('3.\t')
+    expect(resolveContent('counter(docx-num-10-0) "." counter(docx-num-10-1, lower-alpha) ")"', (n) => values[n])).toBe('3.b)')
+    expect(resolveContent('"•"', () => 0)).toBeNull()
   })
 })

@@ -129,7 +129,7 @@ export async function convertToPdf(
         // Progress counts rendered sections; a long section can add several pages.
         for (const [i, page] of rendered.entries()) {
           onProgress?.({ done: i, total: rendered.length })
-          for (const c of await capture.capturePages(page.el, page.pageHeight)) add(c)
+          for (const c of await capture.capturePages(page.el, page.pageHeight, { margins: page.margins })) add(c)
         }
         onProgress?.({ done: rendered.length, total: rendered.length })
     } finally {
