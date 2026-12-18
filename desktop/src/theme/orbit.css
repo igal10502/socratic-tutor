@@ -1,0 +1,168 @@
+/* StudyDesk · Orbit theme
+   Deep-space focus mode: frosted glass over a slow star field, cyan for progress, coral for what's due.
+   Loaded after the app's own stylesheet. These rules are not in a cascade layer, so they win over
+   Tailwind's layered utilities without !important. orbit.js forces data-theme="dark" and draws the stars. */
+
+/* ---------- palette: remap Tailwind's colour variables ---------- */
+:root{
+  color-scheme:dark;
+  --font-sans:Sora,"Noto Sans Hebrew",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --sd-ground:#060913;
+  --sd-glass:rgba(18,26,56,.62);
+  --sd-glass-solid:rgba(13,19,42,.88);
+  --sd-line:rgba(150,178,255,.16);
+  --sd-cyan:#3ee0ff;
+  --sd-coral:#ff7b67;
+  --sd-fill:linear-gradient(90deg,#1f7bff,#3ee0ff);
+  --sd-glow:0 0 0 1px rgba(62,224,255,.25),0 22px 44px -22px rgba(62,224,255,.6);
+  --sd-ease:cubic-bezier(.2,.8,.2,1);
+
+  --color-slate-50:#f3f6ff;
+  --color-slate-100:#eaf0ff;
+  --color-slate-200:#dce2f6;
+  --color-slate-300:#c6cee9;
+  --color-slate-400:#a3aed3;
+  --color-slate-500:#8792b9;
+  --color-slate-600:#4c5783;
+  --color-slate-700:#2d3a68;
+  --color-slate-800:#1f2a50;
+  --color-slate-900:#121a3a;
+  --color-slate-950:#060913;
+
+  --color-indigo-50:#e6fbff;
+  --color-indigo-200:#a8f1ff;
+  --color-indigo-300:#7debff;
+  --color-indigo-400:#3ee0ff;
+  --color-indigo-500:#22c4ee;
+  --color-indigo-600:#1a9bd8;
+  --color-indigo-700:#137bb0;
+  --color-indigo-800:#0f5f8a;
+
+  --color-amber-50:#fff1ee;
+  --color-amber-100:#ffe0da;
+  --color-amber-200:#ffc7bd;
+  --color-amber-300:#ffa898;
+  --color-amber-400:#ff8d7a;
+  --color-amber-500:#ff7b67;
+  --color-amber-700:#d4513f;
+  --color-amber-800:#ad3c2d;
+  --color-amber-900:#8a2f23;
+  --color-amber-950:#4f1912;
+
+  --color-red-600:#ff6b6b;
+  --color-red-700:#ff8585;
+}
+
+/* ---------- the sky ---------- */
+html{
+  background:
+    radial-gradient(900px 480px at 88% -4%,rgba(31,123,255,.22),transparent 62%),
+    radial-gradient(700px 460px at -6% 104%,rgba(255,123,103,.10),transparent 60%),
+    var(--sd-ground) fixed;
+  min-height:100%;
+}
+body{background:transparent;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+#sd-sky{position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none}
+/* the app's page wrappers (library, course, review, reader) let the sky show through */
+.flex-col.dark\:bg-slate-950{background:transparent}
+
+::selection{background:rgba(62,224,255,.32);color:#fff}
+*{scrollbar-color:#2d3a68 transparent;scrollbar-width:thin}
+:focus-visible{outline:2px solid var(--sd-cyan);outline-offset:2px}
+
+/* ---------- glass surfaces ---------- */
+[data-theme=dark] .dark\:bg-slate-900{background-color:var(--sd-glass)}
+[data-theme=dark] .rounded-xl.dark\:bg-slate-900,
+[data-theme=dark] .rounded-lg.dark\:bg-slate-900{backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2)}
+[data-theme=dark] .rounded-xl.dark\:border-slate-800,
+[data-theme=dark] .rounded-lg.dark\:border-slate-800{border-color:var(--sd-line)}
+.rounded-xl{border-radius:16px}
+/* reader: big side panels stay nearly opaque so long text reads cleanly */
+[data-theme=dark] .h-screen .dark\:bg-slate-900:not(.rounded-md){background-color:var(--sd-glass-solid)}
+
+/* top bar */
+header.h-12{
+  height:52px;
+  background:rgba(8,12,28,.58);
+  border-bottom-color:var(--sd-line);
+  backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);
+  position:relative;z-index:10;
+}
+header.h-12>a:first-child{font-size:17px;font-weight:700;letter-spacing:-.02em;transition:color .2s,text-shadow .2s}
+header.h-12>a:first-child:hover{color:#fff;text-shadow:0 0 16px rgba(62,224,255,.7)}
+
+/* ---------- type ---------- */
+main h1.text-2xl{font-size:clamp(28px,3.3vw,38px);line-height:1.08;font-weight:700;letter-spacing:-.035em}
+main h2.font-semibold,section>h2.font-semibold{font-size:17px;letter-spacing:-.02em}
+main h3.font-semibold{letter-spacing:-.02em}
+
+/* ---------- buttons ---------- */
+:is(a,button).inline-flex.rounded-md{
+  border-radius:999px;padding-inline:14px;
+  transition:transform .18s var(--sd-ease),box-shadow .18s,border-color .18s,background-color .18s,filter .18s;
+}
+[data-theme=dark] :is(a,button).inline-flex.rounded-md.dark\:bg-slate-900{background-color:rgba(36,48,92,.55)}
+:is(a,button).inline-flex.rounded-md:not(:disabled):hover{transform:translateY(-1px);border-color:rgba(62,224,255,.55);box-shadow:0 0 18px -6px rgba(62,224,255,.75)}
+:is(a,button).inline-flex.rounded-md:not(:disabled):active{transform:translateY(0) scale(.98)}
+/* primary buttons */
+.bg-indigo-600{background:linear-gradient(90deg,#3ee0ff,#7bf0ff);color:#021419;box-shadow:0 0 22px -6px rgba(62,224,255,.7)}
+.bg-indigo-600:not(:disabled):hover{filter:brightness(1.08);box-shadow:0 0 28px -4px rgba(62,224,255,.85)}
+/* inputs and selects */
+[data-theme=dark] :is(input,select,textarea).dark\:bg-slate-900{background-color:rgba(10,15,34,.7)}
+:is(input,select,textarea).rounded-md{border-radius:10px;transition:border-color .18s,box-shadow .18s}
+:is(input,select,textarea).rounded-md:focus{border-color:rgba(62,224,255,.6);box-shadow:0 0 0 3px rgba(62,224,255,.15);outline:none}
+
+/* ---------- course cards ---------- */
+a.rounded-xl.transition-shadow{transition:transform .32s var(--sd-ease),box-shadow .32s,border-color .32s}
+a.rounded-xl.transition-shadow:hover{transform:translateY(-4px);border-color:rgba(62,224,255,.55);box-shadow:var(--sd-glow)}
+/* lists: due today, skill map, documents */
+ul.divide-y.rounded-xl>li{transition:background-color .2s}
+ul.divide-y.rounded-xl>li:hover{background-color:rgba(62,224,255,.045)}
+[data-theme=dark] ul.divide-y.dark\:divide-slate-800>:not(:last-child){border-color:var(--sd-line)}
+/* small pills */
+[data-theme=dark] .rounded-full.dark\:bg-slate-800{background-color:rgba(36,48,92,.6);border:1px solid var(--sd-line)}
+
+/* ---------- mastery meter: the app draws it as 10 block characters ---------- */
+[aria-label^="Level "].font-mono{
+  display:inline-block;height:7px;line-height:7px;font-size:12px;letter-spacing:-.05em;
+  overflow:hidden;white-space:nowrap;vertical-align:middle;border-radius:99px;
+  color:transparent;background:var(--sd-fill);
+  box-shadow:0 0 10px rgba(62,224,255,.45);
+  animation:sd-wipe 1.3s var(--sd-ease) backwards;
+}
+[aria-label^="Level "].font-mono>span{display:inline-block;height:100%;vertical-align:top;color:transparent;background:#1a2346}
+@keyframes sd-wipe{from{clip-path:inset(0 100% 0 0 round 99px)}to{clip-path:inset(0 0 0 0 round 99px)}}
+/* progress bars (assessment, uploads) */
+.rounded-full>.h-full.bg-indigo-500{background:var(--sd-fill);box-shadow:0 0 12px rgba(62,224,255,.7)}
+/* "working" dot */
+.animate-pulse.rounded-full.bg-indigo-500{box-shadow:0 0 10px var(--sd-cyan)}
+
+/* ---------- reader ---------- */
+[role=tab][aria-selected=true]{color:#fff;text-shadow:0 0 12px rgba(62,224,255,.6)}
+[role=tab]{transition:color .2s,text-shadow .2s}
+.react-pdf__Page canvas{filter:brightness(.92)}
+.react-pdf__Page{box-shadow:0 18px 40px -18px #000}
+.cursor-col-resize.dark\:bg-slate-800{background-color:rgba(150,178,255,.1)}
+html[data-theme=dark] .tutor-md pre{background:#0a1024;border-color:var(--sd-line)}
+html[data-theme=dark] .tutor-md a{color:#7debff}
+html[data-theme=dark] .tutor-md blockquote{border-inline-start-color:rgba(62,224,255,.5)}
+html[data-theme=dark] .tutor-md code{background:rgba(62,224,255,.1)}
+
+/* ---------- motion ---------- */
+@keyframes sd-rise{from{opacity:0;transform:translateY(10px)}}
+main[class*="max-w-"]>*{animation:sd-rise .6s var(--sd-ease) backwards}
+main[class*="max-w-"]>:nth-child(2){animation-delay:.06s}
+main[class*="max-w-"]>:nth-child(3){animation-delay:.12s}
+main[class*="max-w-"]>:nth-child(4){animation-delay:.18s}
+main[class*="max-w-"]>:nth-child(n+5){animation-delay:.24s}
+.grid>a.rounded-xl{animation:sd-rise .6s var(--sd-ease) backwards}
+.grid>a.rounded-xl:nth-child(2){animation-delay:.07s}
+.grid>a.rounded-xl:nth-child(3){animation-delay:.14s}
+.grid>a.rounded-xl:nth-child(4){animation-delay:.21s}
+.grid>a.rounded-xl:nth-child(n+5){animation-delay:.28s}
+.fixed.inset-0.z-50>div{animation:sd-rise .35s var(--sd-ease) backwards}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+.fixed.inset-0.z-50.bg-slate-900\/40{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
