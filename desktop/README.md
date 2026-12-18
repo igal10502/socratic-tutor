@@ -24,7 +24,7 @@ Your courses, files and settings stay on your PC in `%APPDATA%\StudyDesk`.
 ## Install
 
 **Normal users:** download `StudyDesk Setup x.y.z.exe` from the
-[latest release](https://github.com/igal10502/studydesk-releases/releases/latest) and run it.
+[latest release](https://github.com/igal10502/socratic-tutor/releases/latest) and run it.
 Windows may say *"Windows protected your PC"* (the app isn't code-signed): click
 **More info → Run anyway**.
 
@@ -78,18 +78,18 @@ Updates work in the installed app (not the portable .exe, and not `npm run app`)
 
 ### Publishing a new version (maintainer)
 
-Updates come from GitHub Releases on the **public** repo `igal10502/studydesk-releases`
-(so the app needs no key to download; the code here can stay private).
+Updates are this repo's GitHub Releases (the repo is public, so the app downloads them
+without any key). **Merging code doesn't create an update. A release does:**
 
-1. Once: create that public repo, make a fine-grained token with *Contents: read & write*
-   on it, and save it in this repo as the Actions secret `RELEASES_TOKEN`.
-2. Bump `"version"` in `desktop/package.json` (e.g. `1.1.0`), commit, then:
+1. Bump `"version"` in `desktop/package.json` (e.g. `1.0.6`) and merge it.
+2. Tag that commit and push the tag:
    ```powershell
-   git tag desktop-v1.1.0
-   git push origin desktop-v1.1.0
+   git pull
+   git tag desktop-v1.0.6
+   git push origin desktop-v1.0.6
    ```
-   The **Desktop release** workflow builds the installer and publishes the release.
-   Or locally: `$env:GH_TOKEN="<token>"; npm.cmd run release`.
+   The **Desktop release** workflow tests, builds the installer and publishes the release.
+   Installed apps see it under **Check for updates**.
 
 ## How it works
 
