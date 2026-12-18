@@ -5,6 +5,11 @@ PDFs, read them next to a tutor that explains every page (text *and* visuals),
 check your understanding with questions, and track mastery per subskill with
 spaced review.
 
+> **New: desktop app** — [`desktop/`](desktop/) is StudyDesk as a Windows app (Electron).
+> Claude (via the Claude Code CLI) writes the explanations and Gemini (via the Antigravity CLI)
+> draws animated visuals, using your own sign-ins: **no API keys**. See
+> [desktop/README.md](desktop/README.md).
+
 Status: **Phase 1 (library + reader)** done. See `StudyDesk-Spec.pdf` section 12
 for the phase plan.
 

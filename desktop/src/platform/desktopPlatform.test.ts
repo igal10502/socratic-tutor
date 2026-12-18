@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { DesktopBridge } from './desktop.ts'
+import { createDesktopPlatform, parseJsonReply } from './desktopPlatform.ts'
+
+describe('parseJsonReply', () => {
+  it('reads plain JSON, fenced JSON and JSON with chatter', () => {
+    expect(parseJsonReply('{"a":1}')).toEqual({ a: 1 })
+    expect(parseJsonReply('```json\n[1,2]\n```')).toEqual([1, 2])
+    expect(parseJsonReply('Here you go: {"q":"x"} hope it helps')).toEqual({ q: 'x' })
+  })
+  it('rejects with invalid_json', () => {
+    expect(() => parseJsonReply('nope')).toThrow()
+    try {
+      parseJsonReply('nope')
+    } catch (e) {
+      expect((e as { code: string }).code).toBe('invalid_json')
+    }
+  })
+})
+
+function bridge(found: boolean): DesktopBridge {
+  const mem = new Map<string, Record<string, unknown>>()
+  return {
+    version: 1,
+    store: {
+      get: async (k) => mem.get(k) ?? null,
+      put: async (k, d) => void mem.set(k, d),
+      delete: async (k) => void mem.delete(k),
+      list: async (kind) => [...mem].filter(([k]) => k.startsWith(`${kind}_`)).sort(),
+    },
+    files: { upload: vi.fn(), load: vi.fn(), delete: vi.fn() },
+    ai: {
+      ask: async (_id, _input, opts, onEvent) => {
+        onEvent?.({ type: 'text', text: 'Hel' })
+        onEvent?.({ type: 'text', text: 'Hello' })
+        return { text: opts.json ? '{"x":2}' : 'Hello', truncated: false }
+      },
+      visual: async () => ({ html: '<html></html>' }),
+      host: async () => 'app://visual/abc',
+      cancel: vi.fn(),
+      status: async () => ({
+        claude: { found },
+        gemini: { found: true },
+        settings: {
+          claude: { command: 'claude', models: { quick: 'haiku', default: 'sonnet', complex: 'opus' }, extraArgs: [] },
+          gemini: { command: 'agy', args: ['-p', '{prompt}'], promptVia: 'arg' },
+        },
+      }),
+      saveSettings: vi.fn(),
+    },
+    openDataFolder: vi.fn(),
+  }
+}
+
+describe('desktop platform', () => {
+  it('streams text, parses JSON and stores locally', async () => {
+    const p = await createDesktopPlatform(bridge(true))
+    expect(p.kind).toBe('desktop')
+    const seen: string[] = []
+    const r = await p.ask('hi', { onText: (t) => seen.push(t) })
+    expect(r.text).toBe('Hello')
+    expect(seen).toEqual(['Hel', 'Hello'])
+    expect(await p.askJson('j')).toEqual({ x: 2 })
+    await p.store.put('course_a', { n: 1 })
+    expect(await p.store.list('course')).toEqual([['course_a', { n: 1 }]])
+    expect(await p.visuals?.host('<html></html>')).toBe('app://visual/abc')
+  })
+  it('turns the tutor off with a reason when Claude Code is missing', async () => {
+    const p = await createDesktopPlatform(bridge(false))
+    expect(p.capabilities.sample.available).toBe(false)
+    await expect(p.ask('hi')).rejects.toMatchObject({ code: 'unavailable' })
+  })
+})
