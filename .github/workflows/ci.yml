@@ -1,5 +1,5 @@
-# Runs on every pull request and push to main: type-check, tests, build, and a
-# dependency audit for both editions.
+# Runs on every pull request and push to main. One install at the repo root (npm
+# workspaces); the shared app code in app/ is type-checked through both editions.
 name: CI
 
 on:
@@ -13,45 +13,35 @@ permissions:
 jobs:
   desktop:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: desktop
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: desktop/package-lock.json
       - run: npm ci
-      - run: npx tsc -b
+      - run: npx tsc -b desktop artifact
       - run: npm test
       # pdf.js 6 needs browser features Node.js doesn't have yet (Math.sumPrecise, bundled
       # standard fonts); the app runs them in Electron's Chromium. Reported, not blocking.
       - name: pdf.js tests (informational)
         continue-on-error: true
         run: npm run test:pdf
-      - run: npm run test:bridge
-      - run: npm run test:main
+      - run: npm run test:bridge -w desktop
+      - run: npm run test:main -w desktop
       - run: npx vite build
+        working-directory: desktop
       # Fails on known high/critical vulnerabilities in what ships inside the app.
       - run: npm audit --omit=dev --audit-level=high
 
   web:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: artifact
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: artifact/package-lock.json
       - run: npm ci
-      - run: npm test
-      - name: pdf.js tests (informational)
-        continue-on-error: true
-        run: npm run test:pdf
-      - run: npm run build
+      - run: npm run build -w artifact
+      - run: npm run build:check -w artifact

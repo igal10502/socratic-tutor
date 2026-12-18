@@ -1,9 +1,9 @@
 // StudyDesk platform check page (A-04). Verifies the runtime facts SPEC.md section 4
 // marks [verify], one button per test. Results are shown as text and as a copyable
 // JSON report; nothing here renders runtime data as markup.
-import type { RawAssets, RawDb, RawSample, RawUser } from '../src/platform/runtime.ts'
-import { withTimeout } from '../src/platform/timeout.ts'
-import { makeTinyPdf } from '../src/pdf/tinyPdf.ts'
+import type { RawAssets, RawDb, RawSample, RawUser } from '../../app/src/platform/runtime.ts'
+import { withTimeout } from '../../app/src/platform/timeout.ts'
+import { makeTinyPdf } from '../../app/src/pdf/tinyPdf.ts'
 import { openPdf, pageJpeg, pageText, workerUrl } from './pdf.ts'
 import { errorInfo, formatReport, redactId, type Status, type TestResult } from './report.ts'
 

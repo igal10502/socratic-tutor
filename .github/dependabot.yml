@@ -1,20 +1,19 @@
 # Weekly pull requests for outdated or vulnerable dependencies (Electron's security
-# fixes arrive this way too). CI checks each one.
+# fixes arrive this way too). The repo is one npm workspace, so one lockfile at the root.
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: /desktop
+    directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 8
     groups:
       electron:
         patterns: ['electron', 'electron-builder', 'electron-updater']
-  - package-ecosystem: npm
-    directory: /artifact
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+    ignore:
+      # 31.3 breaks Vitest's Blob handling ("Vitest cannot read the bytes of a jsdom Blob").
+      - dependency-name: jsdom
+        versions: ['>=31.1.0']
   - package-ecosystem: github-actions
     directory: /
     schedule:

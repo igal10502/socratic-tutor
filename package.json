@@ -1,0 +1,53 @@
+{
+  "name": "studydesk",
+  "private": true,
+  "description": "StudyDesk: study course material with an AI tutor. One codebase, two editions: desktop/ (Windows app) and artifact/ (claude.ai web edition).",
+  "workspaces": [
+    "desktop",
+    "artifact"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:pdf": "node -e \"process.env.STUDYDESK_PDF_TESTS=1;require('child_process').execSync('npx vitest run app/src/convert/pdfBuilder.test.ts app/src/ingest/extract.test.ts',{stdio:'inherit',env:process.env})\"",
+    "typecheck": "tsc -b desktop artifact",
+    "build": "npm run build -w desktop && npm run build -w artifact",
+    "lint": "oxlint app/src desktop artifact/check"
+  },
+  "devDependencies": {
+    "@expo-google-fonts/noto-sans": "^0.4.2",
+    "@expo-google-fonts/noto-sans-hebrew": "^0.4.1",
+    "@fontsource/noto-sans-hebrew": "^5.3.1",
+    "@fontsource/sora": "^5.3.1",
+    "@pdf-lib/fontkit": "^1.1.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "docx": "^9.16.2",
+    "docx-preview": "^0.4.1",
+    "dompurify": "^3.5.1",
+    "highlight.js": "^11.13.0",
+    "jsdom": "31.0.1",
+    "katex": "^0.19.1",
+    "marked": "^18.4.2",
+    "mermaid": "^12.4.1",
+    "modern-screenshot": "^4.7.0",
+    "oxlint": "^1.98.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "6.5.438",
+    "pptxgenjs": "^4.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-pdf": "^11.1.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "semver": "^7.8.6"
+  }
+}

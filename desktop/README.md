@@ -31,8 +31,9 @@ Windows may say *"Windows protected your PC"* (the app isn't code-signed): click
 **From source:**
 ```powershell
 winget install OpenJS.NodeJS.LTS      # once; then reopen PowerShell
-cd socratic-tutor\desktop
-npm.cmd install
+cd socratic-tutor
+npm.cmd install                        # once, at the repo root (npm workspaces)
+cd desktop
 npm.cmd run app                        # build and open
 npm.cmd run dist                       # make release\StudyDesk Setup x.y.z.exe
 ```
@@ -152,13 +153,19 @@ defences are in [SECURITY.md](../SECURITY.md).
 
 ## Development
 
+The app's pages and logic are shared with the web edition and live in `../app/src`. This
+folder holds what's desktop-only: the Electron main process (`electron/`), packaging, and
+the desktop checks. Install once at the repo root (`npm.cmd install`), then from here:
+
 ```powershell
 npm.cmd run app:dev       # hot reload: Vite + Electron
-npm.cmd test              # unit tests (Vitest)
 npm.cmd run test:bridge   # every AI runner against fake claude/agy/codex/Ollama, settings checks
 npm.cmd run test:main     # storage, atomic writes, IPC sender check (main process)
-npm.cmd run test:pdf      # 2 pdf.js test files: they need browser features Node lacks, so they fail in Node today
 ```
+
+From the repo root: `npm.cmd test` (shared app tests), `npm.cmd run typecheck`, and
+`npm.cmd run test:pdf` (2 pdf.js test files that need browser features Node.js lacks, so
+they fail in Node today).
 
 The tutor prompt is shared with the web edition: `../prompts/socratic_tutor.md`.
 This app uses your personal sign-ins, so don't hand out builds that are signed in as you.
