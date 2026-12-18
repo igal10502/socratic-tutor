@@ -2,15 +2,14 @@
 # is where the app's "Check for updates" looks (the repo must be public).
 #
 # To release: bump "version" in desktop/package.json, merge, then push a matching tag:
-#   git tag v1.0.6
-#   git push origin v1.0.6
-# or run this workflow from the Actions tab and type the version.
+#   git tag v1.0.7
+#   git push origin v1.0.7
+# (Tag pushes only: a run without a tag would publish half a release.)
 name: Desktop release
 
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
   contents: write # create the release and upload the installer
@@ -35,7 +34,7 @@ jobs:
         run: |
           v=$(node -p "require('./package.json').version")
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} but package.json says $v"; exit 1; }
-      - run: npx vitest run --exclude src/convert/pdfBuilder.test.ts --exclude src/ingest/extract.test.ts
+      - run: npm test
       - run: npm run test:bridge
       - run: npm run test:main
       # electron-builder uploads files in parallel; if no release exists yet, each upload

@@ -154,8 +154,10 @@ defences are in [SECURITY.md](../SECURITY.md).
 
 ```powershell
 npm.cmd run app:dev       # hot reload: Vite + Electron
-npm.cmd test              # unit tests (Vitest; needs Node 24 for the pdf.js tests)
-npm.cmd run test:bridge   # every AI runner against fake claude/agy/codex/Ollama
+npm.cmd test              # unit tests (Vitest)
+npm.cmd run test:bridge   # every AI runner against fake claude/agy/codex/Ollama, settings checks
+npm.cmd run test:main     # storage, atomic writes, IPC sender check (main process)
+npm.cmd run test:pdf      # 2 pdf.js test files: they need browser features Node lacks, so they fail in Node today
 ```
 
 The tutor prompt is shared with the web edition: `../prompts/socratic_tutor.md`.
