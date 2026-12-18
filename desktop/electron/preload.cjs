@@ -38,7 +38,11 @@ contextBridge.exposeInMainWorld('studydesk', {
     cancel: (id) => ipcRenderer.send('ai:cancel', id),
     status: (force) => ipcRenderer.invoke('ai:status', !!force),
     clearCache: () => ipcRenderer.invoke('ai:clearCache'),
-    saveSettings: (patch) => ipcRenderer.invoke('ai:settings', patch),
+    saveSettings: async (patch) => {
+      const r = await ipcRenderer.invoke('ai:settings', patch)
+      if (r && r.error) throw r.error
+      return r
+    },
     setup: (providerId, step) => ipcRenderer.invoke('ai:setup', providerId, step),
     test: (id, providerId, onEvent) => job('ai:test', id, [providerId], onEvent),
   },

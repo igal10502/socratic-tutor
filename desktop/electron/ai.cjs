@@ -87,6 +87,66 @@ const PROVIDERS = {
   },
 }
 
+// ---------- what the page may change in AI settings ----------
+// The page (renderer) is sandboxed, but if it were ever compromised it must not be able to
+// turn "AI settings" into "run any program". So a settings change from the page may only
+// point a provider at that AI's own program, use plain model names, and can't add flags
+// that widen what the AI may do. (Editing ai-settings.json by hand is still possible.)
+
+const COMMAND_NAMES = { claude: ['claude'], gemini: ['agy', 'antigravity'], codex: ['codex'], ollama: ['ollama'] }
+const SAFE_NAME = /^[\w.:/-]{1,80}$/
+const RISKY_FLAG = /dangerously|skip-?permissions|bypass|yolo|full-auto|^--(mode|settings|add-dir|agent|remote|allowed-?tools|permission|mcp|append-system|system-prompt|sandbox=)/i
+
+/** Throws a user-facing error if `cfg` (a settings change from the page) isn't safe. */
+function validateProviderPatch(id, cfg) {
+  const bad = (message) => {
+    throw { code: 'invalid_setting', message }
+  }
+  if (!PROVIDERS[id] || !cfg || typeof cfg !== 'object') bad('Unknown AI.')
+  const out = {}
+  for (const [k, v] of Object.entries(cfg)) {
+    if (v === undefined) continue
+    switch (k) {
+      case 'command': {
+        if (typeof v !== 'string' || !v.trim() || /[\r\n"%&|<>^]/.test(v)) bad('That command isn’t a valid program path.')
+        const base = path.basename(v.trim().replace(/\\/g, '/')).toLowerCase().replace(/\.(exe|cmd|bat)$/, '')
+        if (!COMMAND_NAMES[id].includes(base)) {
+          bad(`For ${PROVIDERS[id].name} the command must be the ${COMMAND_NAMES[id][0]} program (a name like "${COMMAND_NAMES[id][0]}" or a full path ending in ${COMMAND_NAMES[id][0]}.exe / .cmd).`)
+        }
+        out.command = v.trim()
+        break
+      }
+      case 'model':
+        if (typeof v !== 'string' || (v !== '' && !SAFE_NAME.test(v))) bad('Model names may only use letters, numbers and . : / - _')
+        out.model = v
+        break
+      case 'models':
+        if (id !== 'claude' || !v || typeof v !== 'object') bad('Invalid model setting.')
+        for (const m of Object.values(v)) if (typeof m !== 'string' || !SAFE_NAME.test(m)) bad('Invalid model name.')
+        out.models = { ...v }
+        break
+      case 'args':
+        if (id !== 'gemini' || !Array.isArray(v) || !v.every((a) => typeof a === 'string' && a.length < 200)) bad('Arguments must be a list of short strings.')
+        if (!v.includes('{prompt}')) bad('Arguments must include "{prompt}", where the instruction goes.')
+        for (const a of v) if (RISKY_FLAG.test(a)) bad(`"${a}" isn’t allowed here: it would let the AI do more than answer.`)
+        out.args = [...v]
+        break
+      case 'url':
+        if (id !== 'ollama' || typeof v !== 'string' || !/^https?:\/\/[^\s"'<>]+$/i.test(v)) bad('The server must be an http:// or https:// address.')
+        out.url = v
+        break
+      case 'safeMode':
+        if (id !== 'gemini' || typeof v !== 'boolean') bad('Invalid safe-mode setting.')
+        out.safeMode = v
+        break
+      default:
+        // extraArgs and anything else can only be set by editing ai-settings.json by hand.
+        bad(`"${k}" can’t be changed from the app.`)
+    }
+  }
+  return out
+}
+
 function defaultSettings() {
   const providers = {}
   for (const p of Object.values(PROVIDERS)) providers[p.id] = structuredClone(p.defaults)
@@ -712,6 +772,7 @@ module.exports = {
   DEFAULT_ROUTES,
   defaultSettings,
   normalizeSettings,
+  validateProviderPatch,
   ask,
   makeVisual,
   status,
