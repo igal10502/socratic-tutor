@@ -114,7 +114,16 @@ Updates come from GitHub Releases on the **public** repo `igal10502/studydesk-re
 - **Visual sandbox**: generated HTML is served from its own `app://visual/` origin with
   `default-src 'none'` in an `<iframe sandbox="allow-scripts">`. It can animate but can't
   reach the network, your files or the app.
-- App window: `contextIsolation`, `sandbox`, no Node in the page, and a CSP.
+- App window: `contextIsolation`, `sandbox`, no Node in the page, a CSP, IPC sender checks,
+  Electron fuses, and every browser permission denied. See [SECURITY.md](../SECURITY.md).
+
+## Security
+
+The renderer is sandboxed with no Node.js, and every IPC request is checked to come from the
+app's own page. Each AI is locked down: Claude can only Read, Codex runs read-only, and Gemini
+is sandboxed. Generated visuals run in an isolated origin with no network. Electron fuses
+block tampering, and all browser permissions are denied. The threat model and the full list of
+defences are in [SECURITY.md](../SECURITY.md).
 
 ## Troubleshooting
 

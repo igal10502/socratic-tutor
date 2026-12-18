@@ -20,6 +20,8 @@ Both editions share the same app code and the same tutor prompt, [`prompts/socra
 - **Animate it**: any explanation becomes a step-by-step animation (sandboxed).
 - **Updates built in**: check, download and install from inside the app.
 - Everything stays on your PC.
+- **Hardened**: sandboxed renderer, locked-down AI tools, isolated visuals, Electron fuses
+  ([SECURITY.md](SECURITY.md)).
 
 **Get it:** [latest release](https://github.com/igal10502/studydesk-releases/releases/latest) ·
 **Build it / how it works:** [desktop/README.md](desktop/README.md)
@@ -36,7 +38,8 @@ spec: [artifact/SPEC.md](artifact/SPEC.md).
 desktop/     Windows app (Electron): AI routing, setup, updates, local storage
 artifact/    claude.ai web edition (React + Vite), and its platform check page
 prompts/     the socratic-tutor prompt both editions are built with
-.github/     release workflow for the desktop installer
+.github/     CI, Dependabot, and the release workflow for the desktop installer
+SECURITY.md  threat model and defences
 ```
 
 ## Tech

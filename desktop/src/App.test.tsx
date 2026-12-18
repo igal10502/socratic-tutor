@@ -22,7 +22,7 @@ describe('App', () => {
     render(<App platform={await make()} />)
     expect(await screen.findByText(/No courses yet/)).toBeInTheDocument()
     // A-01 (the long words are hidden on small screens, by CSS only).
-    expect(screen.getByTitle('Every tutor answer uses your own Claude usage')).toHaveTextContent('Tutor uses your Claude plan · 0 calls this session')
+    expect(screen.getByTitle('Every tutor answer uses your Claude plan')).toHaveTextContent('Tutor uses your Claude plan · 0 calls this session')
     expect(screen.getByRole('button', { name: 'Dev mock' })).toBeInTheDocument()
   })
 

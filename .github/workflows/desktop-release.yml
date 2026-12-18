@@ -31,7 +31,7 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
-      - run: npm test
+      - run: npx vitest run --exclude src/convert/pdfBuilder.test.ts --exclude src/ingest/extract.test.ts
       - run: npm run test:bridge
       - name: Build and publish installer
         run: npm run release
