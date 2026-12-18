@@ -27,7 +27,7 @@ function plainNotes(n) {
 function friendly(err) {
   const m = String(err?.message ?? err)
   if (/404|Cannot find latest|No published versions|HttpError: 404/i.test(m)) {
-    return 'No published release found. Merging code doesn’t create one: a release is made by the “Desktop release” workflow (push a desktop-v… tag). If the repository is private, the app can’t see its releases.'
+    return 'No published release found. Merging code doesn’t create one: a release is made by the “Desktop release” workflow (push a v… tag). If the repository is private, the app can’t see its releases.'
   }
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::ERR/i.test(m)) return 'Couldn’t reach GitHub. Check your internet connection and try again.'
   if (/app-update\.yml/i.test(m)) return 'This copy can’t update itself. Install StudyDesk with the Setup .exe to get updates.'

@@ -85,8 +85,8 @@ without any key). **Merging code doesn't create an update. A release does:**
 2. Tag that commit and push the tag:
    ```powershell
    git pull
-   git tag desktop-v1.0.6
-   git push origin desktop-v1.0.6
+   git tag v1.0.6
+   git push origin v1.0.6
    ```
    The **Desktop release** workflow tests, builds the installer and publishes the release.
    Installed apps see it under **Check for updates**.
