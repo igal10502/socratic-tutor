@@ -575,6 +575,14 @@ function catalog() {
 const REFRESH_PATH =
   "$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + \"$env:USERPROFILE\\.local\\bin\""
 
+/** The plain commands behind Install / Sign in, for people who'd rather paste them. */
+function setupCommands(id, step, settings) {
+  const p = PROVIDERS[id]
+  if (!p) return []
+  const model = String(settings.providers[id]?.model ?? '').replace(/[^\w.:\-/]/g, '')
+  return (step === 'install' ? p.install : p.login).map((c) => c.replace('{model}', model))
+}
+
 /** The PowerShell script "Install" / "Sign in" runs. Only fixed commands from PROVIDERS. */
 function setupScript(id, step, settings) {
   const p = PROVIDERS[id]
@@ -602,19 +610,23 @@ function setupScript(id, step, settings) {
 /** "Easy connect": open a visible PowerShell window that installs or signs in. */
 function openSetupWindow(id, step, settings) {
   const script = setupScript(id, step, settings)
-  if (!IS_WIN) return { opened: false, script }
+  if (!IS_WIN) return { opened: false, script, commands: setupCommands(id, step, settings) }
   const file = path.join(os.tmpdir(), 'studydesk', `setup-${id}-${step}-${Date.now()}.ps1`)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, '\ufeff' + script, 'utf8')
-  // Start PowerShell directly: detached + not hidden gives it its own console window.
-  // (Going through `cmd /c start "title" ...` breaks: Node escapes the quoted title and
-  // Windows then looks for a program called "setup\".)
-  spawn('powershell.exe', ['-NoLogo', '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', file], {
-    detached: true,
+  // `start` is what gives PowerShell its own visible window. The command line is passed
+  // verbatim so Node doesn't add escaping cmd.exe can't read (that caused "cannot find
+  // 'setup\'"), and cmd itself stays hidden. (Node's `detached` gives NO window on Windows.)
+  if (/["%^&|<>]/.test(file)) return { opened: false, script, commands: setupCommands(id, step, settings) }
+  const line = `start "StudyDesk setup" powershell.exe -NoLogo -NoExit -ExecutionPolicy Bypass -File "${file}"`
+  const child = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], {
+    windowsVerbatimArguments: true,
+    windowsHide: true,
     stdio: 'ignore',
-    windowsHide: false,
-  }).unref()
-  return { opened: true }
+  })
+  child.on('error', () => {})
+  child.unref()
+  return { opened: true, commands: setupCommands(id, step, settings) }
 }
 
 module.exports = {
@@ -628,6 +640,7 @@ module.exports = {
   status,
   catalog,
   setupScript,
+  setupCommands,
   openSetupWindow,
   extractHtml,
   classify,
