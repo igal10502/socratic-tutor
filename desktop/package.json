@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:bridge": "node scripts/test-bridge.mjs",
     "release": "npm run build && electron-builder --win --publish always",
-    "test:main": "node scripts/test-main.mjs"
+    "test:main": "node scripts/test-main.mjs",
+    "test:pdf": "node -e \"process.env.STUDYDESK_PDF_TESTS=1;require('child_process').execSync('npx vitest run src/convert/pdfBuilder.test.ts src/ingest/extract.test.ts',{stdio:'inherit',env:process.env})\""
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

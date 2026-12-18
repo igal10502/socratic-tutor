@@ -25,13 +25,12 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
       - run: npx tsc -b
-      - name: Unit tests
-        run: npx vitest run --exclude src/convert/pdfBuilder.test.ts --exclude src/ingest/extract.test.ts
+      - run: npm test
       # pdf.js 6 needs browser features Node.js doesn't have yet (Math.sumPrecise, bundled
       # standard fonts); the app runs them in Electron's Chromium. Reported, not blocking.
       - name: pdf.js tests (informational)
         continue-on-error: true
-        run: npx vitest run src/convert/pdfBuilder.test.ts src/ingest/extract.test.ts
+        run: npm run test:pdf
       - run: npm run test:bridge
       - run: npm run test:main
       - run: npx vite build
@@ -51,9 +50,8 @@ jobs:
           cache: npm
           cache-dependency-path: artifact/package-lock.json
       - run: npm ci
-      - name: Unit tests
-        run: npx vitest run --exclude src/convert/pdfBuilder.test.ts --exclude src/ingest/extract.test.ts
+      - run: npm test
       - name: pdf.js tests (informational)
         continue-on-error: true
-        run: npx vitest run src/convert/pdfBuilder.test.ts src/ingest/extract.test.ts
+        run: npm run test:pdf
       - run: npm run build
