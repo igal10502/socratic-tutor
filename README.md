@@ -34,12 +34,27 @@ spec: [artifact/SPEC.md](artifact/SPEC.md).
 
 ## Repository layout
 
+One codebase, two editions. The app itself (pages, reader, tutor, storage interface, AI
+panel) lives once in `app/`; each edition adds only its own entry, build settings and
+platform pieces.
+
 ```
-desktop/     Windows app (Electron): AI routing, setup, updates, local storage
-artifact/    claude.ai web edition (React + Vite), and its platform check page
+app/         the shared app: React + TypeScript source (app/src) and dev fixtures
+desktop/     Windows app: Electron main process (electron/), packaging, desktop tests
+artifact/    claude.ai web edition: build settings and its platform check page
 prompts/     the socratic-tutor prompt both editions are built with
 .github/     CI, Dependabot, and the release workflow for the desktop installer
 SECURITY.md  threat model and defences
+```
+
+## Working on it
+
+```powershell
+npm.cmd install                  # once, at the repo root (installs for both editions)
+npm.cmd test                     # tests for the shared app code
+npm.cmd run typecheck            # type-check both editions
+npm.cmd run app -w desktop       # build and open the desktop app
+npm.cmd run dev -w artifact      # web edition with a mock Claude, in the browser
 ```
 
 ## Tech

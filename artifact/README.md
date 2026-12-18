@@ -1,5 +1,9 @@
 # StudyDesk: Artifact Edition
 
+> **Layout note (Dec 2026):** the app code this README describes now lives in
+> `../app/src` and is shared with the desktop app. Paths like `src/tutor/...` below mean
+> `app/src/tutor/...`. This folder keeps the web edition's build settings and `check/`.
+
 A version of StudyDesk that runs as a **Claude artifact**: a page hosted in your own
 Claude account. The tutor calls Claude through `claude.use("sample")` on your normal
 Claude plan. There is **no API key, no `.env`, no backend and no billing**. The spec is
@@ -11,8 +15,8 @@ Everything for this edition lives in this folder. The FastAPI + React app in
 ## Run it locally (dev mock)
 
 ```sh
+npm ci             # once, at the repo root (npm workspaces)
 cd artifact
-npm ci
 npm run dev        # http://localhost:5174, uses the dev mock platform
 ```
 
@@ -169,8 +173,8 @@ Added in phase A7:
 | Command | What it does |
 |---|---|
 | `npm run dev` | App with the dev mock |
-| `npm test` | Vitest |
-| `npm run lint` | oxlint + `tsc -b` |
+| `npm test` (repo root) | Vitest |
+| `npm run lint` / `npm run typecheck` (repo root) | oxlint / `tsc -b` |
 | `npm run build` | App → `dist/` (publish this folder) |
 | `npm run build:check` | Platform check page → `dist-check/` |
 
