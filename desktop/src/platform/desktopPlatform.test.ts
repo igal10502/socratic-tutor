@@ -18,6 +18,8 @@ describe('parseJsonReply', () => {
   })
 })
 
+let lastTask: string | undefined
+
 function bridge(found: boolean): DesktopBridge {
   const mem = new Map<string, Record<string, unknown>>()
   return {
@@ -31,6 +33,7 @@ function bridge(found: boolean): DesktopBridge {
     files: { upload: vi.fn(), load: vi.fn(), delete: vi.fn() },
     ai: {
       ask: async (_id, _input, opts, onEvent) => {
+        lastTask = opts.task
         onEvent?.({ type: 'text', text: 'Hel' })
         onEvent?.({ type: 'text', text: 'Hello' })
         return { text: opts.json ? '{"x":2}' : 'Hello', truncated: false }
@@ -39,16 +42,26 @@ function bridge(found: boolean): DesktopBridge {
       host: async () => 'app://visual/abc',
       cancel: vi.fn(),
       status: async () => ({
-        claude: { found },
-        gemini: { found: true },
+        tasks: [],
+        providers: [],
+        status: {
+          claude: { found, ready: found, verified: null },
+          gemini: { found: false, ready: false, verified: null },
+          codex: { found: false, ready: false, verified: null },
+          ollama: { found: false, ready: false, verified: null },
+        },
         settings: {
-          claude: { command: 'claude', models: { quick: 'haiku', default: 'sonnet', complex: 'opus' }, extraArgs: [] },
-          gemini: { command: 'agy', args: ['-p', '{prompt}'], promptVia: 'arg' },
+          providers: { claude: {}, gemini: {}, codex: {}, ollama: {} },
+          routes: { explain: 'claude', chat: 'claude', check: 'claude', organize: 'claude', read: 'claude', visuals: 'gemini' },
+          verified: {},
         },
       }),
+      setup: vi.fn(),
+      test: vi.fn(),
       saveSettings: vi.fn(),
     },
     openDataFolder: vi.fn(),
+    updates: { state: vi.fn(), check: vi.fn(), download: vi.fn(), install: vi.fn(), onChange: () => () => {} },
   }
 }
 
@@ -60,14 +73,27 @@ describe('desktop platform', () => {
     const r = await p.ask('hi', { onText: (t) => seen.push(t) })
     expect(r.text).toBe('Hello')
     expect(seen).toEqual(['Hel', 'Hello'])
-    expect(await p.askJson('j')).toEqual({ x: 2 })
+    expect(await p.askJson('j', { task: 'check' })).toEqual({ x: 2 })
+    expect(lastTask).toBe('check')
     await p.store.put('course_a', { n: 1 })
     expect(await p.store.list('course')).toEqual([['course_a', { n: 1 }]])
     expect(await p.visuals?.host('<html></html>')).toBe('app://visual/abc')
   })
-  it('turns the tutor off with a reason when Claude Code is missing', async () => {
+  it('turns the tutor off with a reason when no AI is set up', async () => {
     const p = await createDesktopPlatform(bridge(false))
     expect(p.capabilities.sample.available).toBe(false)
     await expect(p.ask('hi')).rejects.toMatchObject({ code: 'unavailable' })
+  })
+})
+
+describe('task routing labels', async () => {
+  const { taskOf } = await import('../tutor/client.ts')
+  it('sends each kind of call to its task', () => {
+    expect(taskOf({ fixture: 'default' })).toBe('explain')
+    expect(taskOf({ fixture: 'chat' })).toBe('chat')
+    expect(taskOf({ fixture: 'grade' })).toBe('check')
+    expect(taskOf({ fixture: 'skillMap' })).toBe('organize')
+    expect(taskOf({ fixture: 'vision' })).toBe('read')
+    expect(taskOf({ fixture: 'something-new' })).toBe('explain')
   })
 })

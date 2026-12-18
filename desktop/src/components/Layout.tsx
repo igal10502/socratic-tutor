@@ -64,11 +64,13 @@ export function Page({ children }: { children: ReactNode }) {
 
 /** A-01: the tutor runs on the viewer's own Claude plan; show how many calls this session made. */
 export function UsageNote() {
-  const { tutor } = useApp()
+  const { tutor, platform } = useApp()
   const { calls } = useTutorState(tutor)
+  // Desktop app: each task runs on the AI the user picked, on their own plan.
+  const plan = platform.kind === 'desktop' ? 'your own AI plans' : 'your Claude plan'
   return (
-    <span className="text-xs whitespace-nowrap text-slate-500" title="Every tutor answer uses your own Claude usage">
-      <span className="hidden xl:inline">Tutor uses your Claude plan · </span>
+    <span className="text-xs whitespace-nowrap text-slate-500" title={`Every tutor answer uses ${plan}`}>
+      <span className="hidden xl:inline">Tutor uses {plan} · </span>
       {calls} {calls === 1 ? 'call' : 'calls'}
       <span className="hidden xl:inline"> this session</span>
     </span>

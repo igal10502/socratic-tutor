@@ -16,7 +16,7 @@ describe('stripFrontmatter (port of backend _strip_frontmatter)', () => {
 })
 
 describe('SKILL_TEXT', () => {
-  it('is the socratic-tutor skill from backend/prompts, without frontmatter', () => {
+  it('is the socratic-tutor skill from prompts, without frontmatter', () => {
     expect(SKILL_TEXT.startsWith('# Socratic Tutor')).toBe(true)
     expect(SKILL_TEXT).not.toMatch(/^name:/m)
     expect(SKILL_TEXT.length).toBeGreaterThan(1000)

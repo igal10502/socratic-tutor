@@ -1,6 +1,6 @@
-// The tutor's behaviour comes only from backend/prompts/socratic_tutor.md (one source
+// The tutor's behaviour comes only from prompts/socratic_tutor.md (one source
 // of truth, read at build time; the one import allowed across folders, SPEC.md 2.3).
-import skillSource from '../../../backend/prompts/socratic_tutor.md?raw'
+import skillSource from '../../../prompts/socratic_tutor.md?raw'
 
 /** Port of _strip_frontmatter from backend/app/tutor/prompts.py. */
 export function stripFrontmatter(text: string): string {

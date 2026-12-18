@@ -1,86 +1,381 @@
-// Desktop only: a small "AI" button (bottom right) that shows whether Claude Code and
-// the Antigravity CLI were found, lets you test each one and change their commands.
-import { useEffect, useState } from 'react'
-import type { DesktopBridge, DesktopCliStatus, DesktopSettings } from '../platform/desktop.ts'
+// Desktop only: the "AI & tasks" panel (button bottom right).
+//  - Your AIs: install / sign in / test each AI in one click (a PowerShell window does the setup).
+//  - Who does what: pick which AI handles each task (explanations, quizzes, visuals, ...).
+// No API keys anywhere: every AI runs on the account you sign in to on this PC.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { DesktopBridge, DesktopStatus, ProviderConfig, ProviderId, ProviderInfo, ProviderStatus, UpdateState } from '../platform/desktop.ts'
+import type { TaskName } from '../platform/types.ts'
+import { useApp } from '../lib/appContext.ts'
 import { button, input, primaryButton } from './Layout.tsx'
 
-type Status = { claude: DesktopCliStatus; gemini: DesktopCliStatus; settings: DesktopSettings }
+type Tab = 'ais' | 'tasks' | 'updates'
 
-function Dot({ ok }: { ok: boolean | null }) {
-  const c = ok == null ? 'bg-slate-400' : ok ? 'bg-emerald-400' : 'bg-red-400'
-  return <span className={`inline-block h-2.5 w-2.5 rounded-full ${c}`} aria-hidden />
+const PRESETS: Array<{ label: string; hint: string; routes: Record<TaskName, ProviderId> }> = [
+  {
+    label: 'Claude + Gemini visuals',
+    hint: 'Claude teaches, Gemini animates',
+    routes: { explain: 'claude', chat: 'claude', check: 'claude', organize: 'claude', read: 'claude', visuals: 'gemini' },
+  },
+  {
+    label: 'Mix the best of each',
+    hint: 'Claude explains, ChatGPT quizzes, Gemini reads pictures and animates',
+    routes: { explain: 'claude', chat: 'claude', check: 'codex', organize: 'claude', read: 'gemini', visuals: 'gemini' },
+  },
+  {
+    label: 'Everything on Claude',
+    hint: 'One subscription for all',
+    routes: { explain: 'claude', chat: 'claude', check: 'claude', organize: 'claude', read: 'claude', visuals: 'claude' },
+  },
+  {
+    label: 'Free & offline',
+    hint: 'A local model for everything (slower, simpler answers)',
+    routes: { explain: 'ollama', chat: 'ollama', check: 'ollama', organize: 'ollama', read: 'ollama', visuals: 'ollama' },
+  },
+]
+
+function stateOf(p: ProviderInfo, s: ProviderStatus | undefined): { tone: 'ok' | 'warn' | 'off'; label: string } {
+  if (!s) return { tone: 'off', label: 'Checking…' }
+  if (!s.found) return { tone: 'off', label: 'Not installed' }
+  if (p.kind === 'http' && !s.running) return { tone: 'warn', label: 'Installed · not running' }
+  if (!s.ready) return { tone: 'warn', label: s.note || 'Needs setup' }
+  if (s.verified) return { tone: 'ok', label: 'Connected' }
+  return { tone: 'warn', label: p.kind === 'http' ? 'Ready · press Test' : 'Installed · sign in, then Test' }
+}
+
+function Dot({ tone }: { tone: 'ok' | 'warn' | 'off' | null }) {
+  const c = tone == null ? 'bg-slate-400' : tone === 'ok' ? 'bg-emerald-400' : tone === 'warn' ? 'bg-amber-400' : 'bg-red-400'
+  return <span className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${c}`} aria-hidden />
+}
+
+function ProviderCard({
+  bridge,
+  info,
+  status,
+  cfg,
+  usedFor,
+  onChanged,
+}: {
+  bridge: DesktopBridge
+  info: ProviderInfo
+  status: ProviderStatus | undefined
+  cfg: ProviderConfig
+  usedFor: string[]
+  onChanged: (opts?: { poll?: boolean }) => void
+}) {
+  const st = stateOf(info, status)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [testing, setTesting] = useState(false)
+  const [adv, setAdv] = useState(false)
+  const [command, setCommand] = useState(cfg.command ?? '')
+  const [model, setModel] = useState(cfg.model ?? '')
+  const [args, setArgs] = useState(JSON.stringify(cfg.args ?? []))
+  const [url, setUrl] = useState(cfg.url ?? '')
+  const jobRef = useRef<string | null>(null)
+
+  const setup = async (step: 'install' | 'login') => {
+    const r = await bridge.ai.setup(info.id, step)
+    if (r.opened) {
+      setMsg({
+        ok: true,
+        text:
+          step === 'install'
+            ? 'A PowerShell window opened and is installing it. When it says Done, press “Sign in”.'
+            : `A PowerShell window opened. ${info.loginNote ?? ''} When it says Done, press Test.`,
+      })
+      onChanged({ poll: true })
+    } else {
+      setMsg({ ok: false, text: `Run this in PowerShell:\n${r.script ?? ''}` })
+    }
+  }
+
+  const test = async () => {
+    setTesting(true)
+    setMsg({ ok: true, text: 'Asking…' })
+    const id = crypto.randomUUID()
+    jobRef.current = id
+    try {
+      const r = await bridge.ai.test(id, info.id, (ev) => ev.text && setMsg({ ok: true, text: ev.text }))
+      setMsg({ ok: true, text: r.text })
+    } catch (e) {
+      setMsg({ ok: false, text: (e as { message?: string }).message ?? String(e) })
+    } finally {
+      jobRef.current = null
+      setTesting(false)
+      onChanged()
+    }
+  }
+
+  const save = async () => {
+    const patch: ProviderConfig = { command: command.trim() || undefined }
+    if (info.id !== 'claude') patch.model = model.trim()
+    if (info.id === 'gemini') {
+      try {
+        const a = JSON.parse(args)
+        if (!Array.isArray(a) || !a.every((x) => typeof x === 'string')) throw new Error()
+        patch.args = a
+      } catch {
+        setMsg({ ok: false, text: 'Arguments must be a JSON list, like ["-p", "{prompt}"].' })
+        return
+      }
+    }
+    if (info.id === 'ollama') patch.url = url.trim() || undefined
+    await bridge.ai.saveSettings({ providers: { [info.id]: patch } })
+    setMsg({ ok: true, text: 'Saved.' })
+    onChanged()
+  }
+
+  const imageNote = info.images === true ? 'Can read page pictures' : info.images === 'model' ? 'Reads pictures with a vision model' : 'Text only'
+
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Dot tone={status ? st.tone : null} />
+        <span className="text-base font-semibold">{info.name}</span>
+        <span className="text-xs text-slate-400">· {info.via}</span>
+        <span
+          className={`ms-auto rounded-full px-2 py-0.5 text-xs ${
+            st.tone === 'ok' ? 'bg-emerald-500/15 text-emerald-300' : st.tone === 'warn' ? 'bg-amber-500/15 text-amber-200' : 'bg-red-500/15 text-red-300'
+          }`}
+        >
+          {st.label}
+        </span>
+      </div>
+      <p className="mt-1 text-xs text-slate-400">
+        Uses {info.plan}. {imageNote}.
+        {usedFor.length > 0 && <> Doing: <span className="text-slate-200">{usedFor.join(', ')}</span>.</>}
+      </p>
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        {!status?.found ? (
+          <button type="button" className={primaryButton} onClick={() => void setup('install')}>
+            Install
+          </button>
+        ) : (
+          <button type="button" className={st.tone === 'ok' ? button : primaryButton} onClick={() => void setup('login')}>
+            {info.kind === 'http' ? 'Download model' : st.tone === 'ok' ? 'Sign in again' : 'Sign in'}
+          </button>
+        )}
+        <button type="button" className={button} disabled={testing || !status?.found} onClick={() => void test()}>
+          {testing ? 'Testing…' : 'Test'}
+        </button>
+        {testing && (
+          <button type="button" className={button} onClick={() => jobRef.current && bridge.ai.cancel(jobRef.current)}>
+            Stop
+          </button>
+        )}
+        <button type="button" className={`${button} ms-auto`} onClick={() => setAdv((a) => !a)} aria-expanded={adv}>
+          Advanced
+        </button>
+      </div>
+
+      {msg && (
+        <p
+          className={`mt-3 whitespace-pre-wrap rounded-md p-2 text-xs ${msg.ok ? 'bg-slate-950 text-slate-200' : 'bg-red-500/10 text-red-300'}`}
+          dir="auto"
+        >
+          {msg.text}
+        </p>
+      )}
+
+      {adv && (
+        <div className="mt-3 grid gap-2 border-t border-slate-800 pt-3 text-xs">
+          {status?.path && <p className="break-all text-slate-400">Found: {status.path}{status.version ? ` · ${status.version}` : ''}</p>}
+          <label className="flex items-center gap-2">
+            <span className="w-20 shrink-0">Command</span>
+            <input className={`${input} flex-1`} value={command} onChange={(e) => setCommand(e.target.value)} placeholder="name or full path" />
+          </label>
+          {info.id !== 'claude' && (
+            <label className="flex items-center gap-2">
+              <span className="w-20 shrink-0">Model</span>
+              <input
+                className={`${input} flex-1`}
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder={info.id === 'ollama' ? 'e.g. gemma3:4b, qwen2.5vl:7b' : 'leave empty for the default'}
+                list={info.id === 'ollama' ? 'ollama-models' : undefined}
+              />
+              {info.id === 'ollama' && (
+                <datalist id="ollama-models">
+                  {(status?.models ?? []).map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+              )}
+            </label>
+          )}
+          {info.id === 'gemini' && (
+            <label className="flex items-center gap-2">
+              <span className="w-20 shrink-0">Arguments</span>
+              <input className={`${input} flex-1 font-mono`} value={args} onChange={(e) => setArgs(e.target.value)} />
+            </label>
+          )}
+          {info.id === 'ollama' && (
+            <label className="flex items-center gap-2">
+              <span className="w-20 shrink-0">Server</span>
+              <input className={`${input} flex-1`} value={url} onChange={(e) => setUrl(e.target.value)} />
+            </label>
+          )}
+          {info.id === 'claude' && <p className="text-slate-400">Models: quick → haiku, normal → sonnet, “Go deeper” → opus.</p>}
+          <div>
+            <button type="button" className={button} onClick={() => void save()}>
+              Save
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+type FullUpdateState = UpdateState & { current?: string; supported?: boolean; reason?: string | null }
+
+/** Keeps the update state in sync with the main process. */
+function useUpdates(bridge: DesktopBridge): [FullUpdateState | null, (patch: FullUpdateState) => void] {
+  const [u, setU] = useState<FullUpdateState | null>(null)
+  useEffect(() => {
+    let live = true
+    bridge.updates
+      .state()
+      .then((s) => live && setU(s))
+      .catch(() => {})
+    const off = bridge.updates.onChange((s) => setU((prev) => ({ ...prev, ...s })))
+    return () => {
+      live = false
+      off()
+    }
+  }, [bridge])
+  return [u, (patch) => setU((prev) => ({ ...prev, ...patch }))]
+}
+
+function UpdatesPanel({ bridge, u, merge }: { bridge: DesktopBridge; u: FullUpdateState | null; merge: (p: FullUpdateState) => void }) {
+  if (!u) return <p className="text-slate-400">Checking…</p>
+  const busy = u.phase === 'checking' || u.phase === 'downloading'
+  return (
+    <div className="grid max-w-xl gap-4">
+      <div className="flex items-center gap-3">
+        <img src="./icon.png" alt="" className="h-12 w-12 rounded-xl" />
+        <div>
+          <div className="text-base font-semibold">StudyDesk {u.current}</div>
+          <div className="text-xs text-slate-400">
+            {u.checkedAt ? `Last checked ${new Date(u.checkedAt).toLocaleTimeString()}` : 'Updates come from GitHub Releases.'}
+          </div>
+        </div>
+      </div>
+
+      {!u.supported && <p className="rounded-md bg-amber-500/10 p-3 text-amber-200">{u.reason}</p>}
+
+      {u.supported && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+          {u.phase === 'idle' && <p>Press the button to look for a newer version.</p>}
+          {u.phase === 'checking' && <p className="text-slate-300">Looking for updates…</p>}
+          {u.phase === 'latest' && <p className="text-emerald-300">You have the latest version.</p>}
+          {u.phase === 'available' && (
+            <p>
+              <span className="font-semibold text-slate-50">Version {u.version}</span> is available.
+            </p>
+          )}
+          {u.phase === 'downloading' && (
+            <div>
+              <p className="mb-2">Downloading version {u.version}… {u.percent}%</p>
+              <div className="h-2 overflow-hidden rounded-full bg-slate-800" role="progressbar" aria-valuenow={u.percent} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-full rounded-full bg-indigo-400 transition-[width]" style={{ width: `${u.percent}%` }} />
+              </div>
+            </div>
+          )}
+          {u.phase === 'ready' && (
+            <p>
+              Version <span className="font-semibold text-slate-50">{u.version}</span> is downloaded. Restart to install it (takes a few seconds), or
+              it installs the next time you close StudyDesk.
+            </p>
+          )}
+          {u.phase === 'error' && <p className="text-red-300">{u.error}</p>}
+
+          {u.notes && (u.phase === 'available' || u.phase === 'ready' || u.phase === 'downloading') && (
+            <details className="mt-3 text-xs text-slate-300">
+              <summary className="cursor-pointer text-slate-400">What’s new</summary>
+              <p className="mt-2 whitespace-pre-wrap">{u.notes}</p>
+            </details>
+          )}
+
+          <div className="mt-4 flex flex-wrap gap-2">
+            {u.phase === 'available' && (
+              <button type="button" className={primaryButton} onClick={() => void bridge.updates.download().then(merge)}>
+                Download update
+              </button>
+            )}
+            {u.phase === 'ready' && (
+              <button type="button" className={primaryButton} onClick={() => void bridge.updates.install()}>
+                Restart &amp; install
+              </button>
+            )}
+            {u.phase !== 'ready' && (
+              <button type="button" className={u.phase === 'available' ? button : primaryButton} disabled={busy} onClick={() => void bridge.updates.check().then(merge)}>
+                Check for updates
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      <p className="text-xs text-slate-400">Your courses, notes and AI settings are kept when you update.</p>
+    </div>
+  )
 }
 
 export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
+  const { platform } = useApp()
   const [open, setOpen] = useState(false)
-  const [st, setSt] = useState<Status | null>(null)
-  const [claudeCmd, setClaudeCmd] = useState('')
-  const [geminiCmd, setGeminiCmd] = useState('')
-  const [geminiArgs, setGeminiArgs] = useState('')
-  const [test, setTest] = useState<{ who: string; text: string } | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [tab, setTab] = useState<Tab>('ais')
+  const [st, setSt] = useState<DesktopStatus | null>(null)
+  const pollUntil = useRef(0)
+  const [upd, mergeUpd] = useUpdates(bridge)
+  const updateWaiting = upd?.phase === 'available' || upd?.phase === 'ready'
 
-  const refresh = async () => {
-    const s = await bridge.ai.status()
-    setSt(s)
-    setClaudeCmd(s.settings.claude.command)
-    setGeminiCmd(s.settings.gemini.command)
-    setGeminiArgs(JSON.stringify(s.settings.gemini.args))
-  }
+  const refresh = useCallback(async () => {
+    try {
+      setSt(await bridge.ai.status())
+    } catch {
+      // keep the last status
+    }
+  }, [bridge])
+
   useEffect(() => {
     void refresh()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [refresh])
 
-  const save = async () => {
-    let args: string[]
-    try {
-      args = JSON.parse(geminiArgs)
-      if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) throw new Error()
-    } catch {
-      setTest({ who: 'Settings', text: 'Gemini arguments must be a JSON list, like ["-p", "{prompt}"].' })
-      return
-    }
-    await bridge.ai.saveSettings({
-      claude: { ...st!.settings.claude, command: claudeCmd.trim() || 'claude' },
-      gemini: { ...st!.settings.gemini, command: geminiCmd.trim() || 'agy', args },
-    })
-    setTest({ who: 'Settings', text: 'Saved. Restart StudyDesk so the tutor picks up the change.' })
-    await refresh()
+  // After Install / Sign in, keep checking for a few minutes so the card turns green on its own.
+  useEffect(() => {
+    if (!open) return
+    const t = setInterval(() => {
+      if (Date.now() < pollUntil.current) void refresh()
+    }, 5000)
+    return () => clearInterval(t)
+  }, [open, refresh])
+
+  const onChanged = (o?: { poll?: boolean }) => {
+    if (o?.poll) pollUntil.current = Date.now() + 5 * 60 * 1000
+    void refresh()
   }
 
-  const tryClaude = async () => {
-    setBusy(true)
-    setTest({ who: 'Claude', text: '…' })
-    try {
-      const r = await bridge.ai.ask(crypto.randomUUID(), 'In one short sentence, say hello to a student.', { tier: 'quick' }, (ev) => {
-        if (ev.text) setTest({ who: 'Claude', text: ev.text })
-      })
-      setTest({ who: 'Claude', text: r.text })
-    } catch (e) {
-      setTest({ who: 'Claude', text: `Failed: ${(e as { message?: string }).message ?? String(e)}` })
-    } finally {
-      setBusy(false)
-    }
+  const setRoute = async (task: TaskName, id: ProviderId) => {
+    await bridge.ai.saveSettings({ routes: { [task]: id } })
+    void refresh()
+  }
+  const applyPreset = async (routes: Record<TaskName, ProviderId>) => {
+    await bridge.ai.saveSettings({ routes })
+    void refresh()
   }
 
-  const tryGemini = async () => {
-    setBusy(true)
-    setTest({ who: 'Gemini', text: 'Drawing a test animation…' })
-    try {
-      const r = await bridge.ai.visual(crypto.randomUUID(), {
-        title: 'Test',
-        explanation: 'A ball moves from left to right in 3 steps: start, middle, end.',
-      })
-      setTest({ who: 'Gemini', text: `Works. It sent back a ${Math.round(r.html.length / 1024)} KB animation.` })
-    } catch (e) {
-      setTest({ who: 'Gemini', text: `Failed: ${(e as { message?: string }).message ?? String(e)}` })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const allOk = st ? st.claude.found && st.gemini.found : null
+  const ready = (id: ProviderId) => !!st?.status[id]?.ready
+  const routedIds = st ? [...new Set(Object.values(st.settings.routes))] : []
+  const overall: 'ok' | 'warn' | 'off' | null = !st
+    ? null
+    : routedIds.every(ready)
+      ? 'ok'
+      : routedIds.some(ready)
+        ? 'warn'
+        : 'off'
+  // The tutor decides on/off when the app starts; offer a reload once an AI is set up.
+  const needsReload = !platform.capabilities.sample.available && !!st && Object.values(st.status).some((s) => s.ready)
 
   return (
     <>
@@ -88,76 +383,160 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
         type="button"
         onClick={() => setOpen((o) => !o)}
         className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-2 rounded-full border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-xs font-medium text-slate-100 shadow-lg hover:bg-slate-800"
-        title="AI connections"
+        title="AI & tasks: choose and connect your AIs, and get app updates"
       >
-        <Dot ok={allOk} /> AI
+        <Dot tone={overall} /> AI &amp; tasks
+        {updateWaiting && (
+          <span className="ms-1 rounded-full bg-indigo-500 px-1.5 py-0.5 text-[10px] font-semibold text-white" title="An update is available">
+            Update
+          </span>
+        )}
       </button>
+
       {open && (
-        <div
-          role="dialog"
-          aria-label="AI connections"
-          className="fixed bottom-14 right-4 z-40 w-[26rem] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-700 bg-slate-950/95 p-4 text-sm text-slate-100 shadow-2xl"
-        >
-          <h2 className="mb-1 text-base font-semibold">AI connections</h2>
-          <p className="mb-3 text-xs text-slate-400">
-            No API keys. StudyDesk runs the AI tools you are signed in to on this PC. Claude writes the explanations; Gemini draws the
-            animations.
-          </p>
-
-          <div className="mb-3 rounded-lg border border-slate-800 p-3">
-            <div className="mb-2 flex items-center gap-2">
-              <Dot ok={st ? st.claude.found : null} />
-              <span className="font-medium">Claude · Claude Code CLI</span>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setOpen(false)}>
+          <div
+            role="dialog"
+            aria-label="AI and tasks"
+            className="flex max-h-[90vh] w-[860px] max-w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-950 text-sm text-slate-100 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+          >
+            <div className="flex items-center gap-3 border-b border-slate-800 px-5 py-4">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-lg font-semibold">AI &amp; tasks</h2>
+                <p className="text-xs text-slate-400">No API keys: each AI runs on the account you sign in to on this PC.</p>
+              </div>
+              <button type="button" className={button} onClick={() => void refresh()}>
+                Check again
+              </button>
+              <button type="button" className={button} onClick={() => setOpen(false)} autoFocus>
+                Close
+              </button>
             </div>
-            <p className="mb-2 break-all text-xs text-slate-400">
-              {st?.claude.found ? `${st.claude.version || 'found'} · ${st.claude.path}` : 'Not found. Install Claude Code, then run "claude" once to sign in.'}
-            </p>
-            <label className="mb-2 flex items-center gap-2 text-xs">
-              Command
-              <input className={`${input} flex-1`} value={claudeCmd} onChange={(e) => setClaudeCmd(e.target.value)} />
-            </label>
-            <button type="button" className={button} disabled={busy || !st?.claude.found} onClick={() => void tryClaude()}>
-              Test Claude
-            </button>
-          </div>
 
-          <div className="mb-3 rounded-lg border border-slate-800 p-3">
-            <div className="mb-2 flex items-center gap-2">
-              <Dot ok={st ? st.gemini.found : null} />
-              <span className="font-medium">Gemini · Antigravity CLI</span>
+            <div className="flex gap-1 border-b border-slate-800 px-5" role="tablist">
+              {(
+                [
+                  ['ais', 'Your AIs'],
+                  ['tasks', 'Who does what'],
+                  ['updates', updateWaiting ? 'Updates •' : 'Updates'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === id}
+                  onClick={() => setTab(id)}
+                  className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === id ? 'border-indigo-400 text-slate-50' : 'border-transparent text-slate-400 hover:text-slate-200'}`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            <p className="mb-2 break-all text-xs text-slate-400">
-              {st?.gemini.found ? `${st.gemini.version || 'found'} · ${st.gemini.path}` : 'Not found. Install the Antigravity CLI, then run "agy login".'}
-            </p>
-            <label className="mb-2 flex items-center gap-2 text-xs">
-              Command
-              <input className={`${input} flex-1`} value={geminiCmd} onChange={(e) => setGeminiCmd(e.target.value)} />
-            </label>
-            <label className="mb-2 flex items-center gap-2 text-xs">
-              Arguments
-              <input className={`${input} flex-1 font-mono`} value={geminiArgs} onChange={(e) => setGeminiArgs(e.target.value)} />
-            </label>
-            <button type="button" className={button} disabled={busy || !st?.gemini.found} onClick={() => void tryGemini()}>
-              Test Gemini
-            </button>
-          </div>
 
-          {test && (
-            <p className="mb-3 whitespace-pre-wrap rounded-md bg-slate-900 p-2 text-xs" dir="auto">
-              <strong>{test.who}:</strong> {test.text}
-            </p>
-          )}
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">
+              {needsReload && (
+                <div className="mb-4 flex items-center gap-3 rounded-lg bg-emerald-500/10 p-3 text-emerald-200">
+                  <span className="flex-1">An AI is connected. Reload StudyDesk to turn the tutor on.</span>
+                  <button type="button" className={primaryButton} onClick={() => location.reload()}>
+                    Reload
+                  </button>
+                </div>
+              )}
 
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={primaryButton} onClick={() => void save()}>
-              Save
-            </button>
-            <button type="button" className={button} onClick={() => void refresh()}>
-              Check again
-            </button>
-            <button type="button" className={button} onClick={() => void bridge.openDataFolder()}>
-              Open data folder
-            </button>
+              {tab === 'updates' && <UpdatesPanel bridge={bridge} u={upd} merge={mergeUpd} />}
+
+              {!st && tab !== 'updates' && <p className="text-slate-400">Checking your AIs…</p>}
+
+              {st && tab === 'ais' && (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {st.providers.map((p) => (
+                    <ProviderCard
+                      key={`${p.id}:${JSON.stringify(st.settings.providers[p.id])}`}
+                      bridge={bridge}
+                      info={p}
+                      status={st.status[p.id]}
+                      cfg={st.settings.providers[p.id] ?? {}}
+                      usedFor={st.tasks.filter((t) => st.settings.routes[t.id] === p.id).map((t) => t.label)}
+                      onChanged={onChanged}
+                    />
+                  ))}
+                </div>
+              )}
+
+              {st && tab === 'tasks' && (
+                <div className="grid gap-5">
+                  <div>
+                    <h3 className="mb-2 text-sm font-semibold">Quick setups</h3>
+                    <div className="flex flex-wrap gap-2">
+                      {PRESETS.map((pr) => (
+                        <button key={pr.label} type="button" className={button} title={pr.hint} onClick={() => void applyPreset(pr.routes)}>
+                          {pr.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <table className="w-full text-left">
+                    <thead className="text-xs text-slate-400">
+                      <tr>
+                        <th className="pb-2 font-medium">Task</th>
+                        <th className="pb-2 font-medium">AI</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {st.tasks.map((t) => {
+                        const id = st.settings.routes[t.id]
+                        const info = st.providers.find((p) => p.id === id)
+                        const noImages = t.id === 'read' && info?.images === false
+                        return (
+                          <tr key={t.id} className="border-t border-slate-800 align-top">
+                            <td className="py-3 pe-4">
+                              <div className="font-medium">{t.label}</div>
+                              <div className="text-xs text-slate-400">{t.hint}</div>
+                            </td>
+                            <td className="py-3">
+                              <div className="flex items-center gap-2">
+                                <Dot tone={ready(id) ? (st.status[id]?.verified ? 'ok' : 'warn') : 'off'} />
+                                <select
+                                  className={`${input} min-w-48`}
+                                  value={id}
+                                  onChange={(e) => void setRoute(t.id, e.target.value as ProviderId)}
+                                  aria-label={`AI for ${t.label}`}
+                                >
+                                  {st.providers.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name}
+                                      {ready(p.id) ? '' : ' (not set up)'}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              {!ready(id) && (
+                                <button type="button" className="mt-1 text-xs text-indigo-300 hover:underline" onClick={() => setTab('ais')}>
+                                  Set up {info?.name} →
+                                </button>
+                              )}
+                              {noImages && <p className="mt-1 text-xs text-amber-200">This AI can’t see pictures.</p>}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                  <p className="text-xs text-slate-400">Changes apply to the next request, no restart needed.</p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 border-t border-slate-800 px-5 py-3 text-xs text-slate-400">
+              <span className="flex-1">Your courses and files stay on this PC.</span>
+              <button type="button" className={button} onClick={() => void bridge.openDataFolder()}>
+                Open data folder
+              </button>
+            </div>
           </div>
         </div>
       )}

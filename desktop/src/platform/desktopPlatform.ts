@@ -1,5 +1,6 @@
-// The desktop app's Platform: your data in local files, Claude through the Claude
-// Code CLI and Gemini visuals through the Antigravity CLI (electron/ai.cjs). No API keys.
+// The desktop app's Platform: your data in local files; every AI call goes to the AI
+// the user picked for its task (Claude, Gemini, ChatGPT or a local model; electron/ai.cjs).
+// No API keys.
 import type { DesktopBridge } from './desktop.ts'
 import { toPlatformError } from './errors.ts'
 import { assertKind, guardedStore } from './store.ts'
@@ -38,21 +39,23 @@ export function parseJsonReply(text: string): unknown {
 }
 
 export async function createDesktopPlatform(bridge: DesktopBridge): Promise<Platform> {
-  const status = await bridge.ai.status().catch(() => null)
+  const st = await bridge.ai.status().catch(() => null)
   const on: CapabilityState = { available: true }
-  const claudeFound = !!status?.claude.found
+  // The tutor is on when at least one AI is set up; each task then goes to the AI picked for it.
+  const anyReady = !!st && Object.values(st.status).some((s) => s.ready)
+  const claudeFound = anyReady
   const capabilities: Record<CapabilityName, CapabilityState> = {
-    sample: claudeFound
+    sample: anyReady
       ? on
-      : { available: false, reason: 'Claude Code isn’t installed or isn’t on PATH, so the tutor is off. Open AI settings (bottom right) to fix it.' },
-    images: claudeFound ? on : { available: false, reason: 'The tutor is off until Claude Code is connected.' },
+      : { available: false, reason: 'No AI is connected yet, so the tutor is off. Open AI & tasks (bottom right) to install and sign in to one.' },
+    images: anyReady ? on : { available: false, reason: 'The tutor is off until an AI is connected.' },
     db: on,
     assets: on,
     user: on,
   }
 
   async function ask(input: AskInput, o: AskOptions | undefined, json: boolean): Promise<AskResult> {
-    if (!claudeFound) throw { code: 'unavailable', message: 'Claude Code is not connected' } satisfies PlatformError
+    if (!claudeFound) throw { code: 'unavailable', message: 'No AI is connected' } satisfies PlatformError
     if (o?.signal?.aborted) throw { code: 'cancelled', message: 'cancelled' } satisfies PlatformError
     const id = newId()
     const onAbort = () => bridge.ai.cancel(id)
@@ -61,7 +64,7 @@ export async function createDesktopPlatform(bridge: DesktopBridge): Promise<Plat
       const images = o?.images?.length
         ? await Promise.all(o.images.map(async (b) => ({ bytes: new Uint8Array(await b.arrayBuffer()), ext: EXT[b.type] ?? '.png' })))
         : undefined
-      return await bridge.ai.ask(id, input, { tier: o?.tier, json, images }, (ev) => {
+      return await bridge.ai.ask(id, input, { task: o?.task, tier: o?.tier, json, images }, (ev) => {
         if (ev.type === 'text' && ev.text != null && !json) o?.onText?.(ev.text)
       })
     } catch (e) {

@@ -38,6 +38,20 @@ contextBridge.exposeInMainWorld('studydesk', {
     cancel: (id) => ipcRenderer.send('ai:cancel', id),
     status: () => ipcRenderer.invoke('ai:status'),
     saveSettings: (patch) => ipcRenderer.invoke('ai:settings', patch),
+    setup: (providerId, step) => ipcRenderer.invoke('ai:setup', providerId, step),
+    test: (id, providerId, onEvent) => job('ai:test', id, [providerId], onEvent),
   },
   openDataFolder: () => ipcRenderer.invoke('app:openData'),
+  updates: {
+    state: () => ipcRenderer.invoke('update:state'),
+    check: () => ipcRenderer.invoke('update:check'),
+    download: () => ipcRenderer.invoke('update:download'),
+    install: () => ipcRenderer.invoke('update:install'),
+    /** Calls fn with the new state on every change; returns an unsubscribe function. */
+    onChange: (fn) => {
+      const h = (_e, st) => fn(st)
+      ipcRenderer.on('update:event', h)
+      return () => ipcRenderer.removeListener('update:event', h)
+    },
+  },
 })

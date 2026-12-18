@@ -1,116 +1,139 @@
-# StudyDesk (desktop)
+# StudyDesk Desktop
 
-Your StudyDesk, as a real Windows app. Open your lecture PDFs, slides and notes;
-**Claude** writes the explanations, quizzes and skill maps, and **Gemini** turns any
-explanation into an **animated, step-by-step visual**.
+StudyDesk as a Windows app. Open your lecture PDFs, slides and notes and study them with
+an AI tutor that explains every page (pictures included), quizzes you, builds skill maps,
+and turns explanations into **animated, step-by-step visuals**.
 
-**No API keys.** StudyDesk runs the AI tools you are already signed in to on your PC:
+**No API keys.** StudyDesk runs the AI apps you're already signed in to on your PC, and
+**you choose which AI does which task**.
 
-| Job | Tool it runs | Signed in with |
+| AI | Runs through | Signed in with |
 | --- | --- | --- |
-| Explanations, Ask, Check, skill maps, steps | **Claude Code CLI** (`claude -p`) | your Claude subscription |
-| Animated visuals ("Animate it") | **Antigravity CLI** (`agy -p`) | your Google account (free, or Google AI Pro) |
+| **Claude** | Claude Code CLI (`claude -p`) | your Claude subscription |
+| **Gemini** | Antigravity CLI (`agy -p`) | your Google account (free or Google AI Pro) |
+| **ChatGPT** | Codex CLI (`codex exec`) | your ChatGPT plan |
+| **Local model** | Ollama on your PC | nothing: free and offline |
 
 > Why Antigravity and not Gemini CLI? On June 18 2026 Google moved free and Google AI Pro
-> access from Gemini CLI to the Antigravity CLI. Gemini CLI now needs a paid licence or an API key.
+> access from Gemini CLI to the Antigravity CLI.
 
-Everything you add stays on this PC, in `%APPDATA%\StudyDesk` (AI button → *Open data folder*).
+Your courses, files and settings stay on your PC in `%APPDATA%\StudyDesk`.
 
 ---
 
-## 1. One-time setup (Windows)
+## Install
 
-Open **PowerShell** and do these in order.
+**Normal users:** download `StudyDesk Setup x.y.z.exe` from the
+[latest release](https://github.com/igal10502/studydesk-releases/releases/latest) and run it.
+Windows may say *"Windows protected your PC"* (the app isn't code-signed): click
+**More info → Run anyway**.
 
-**a. Node.js 20+** (needed to build the app)
+**From source:**
 ```powershell
-winget install OpenJS.NodeJS.LTS
+winget install OpenJS.NodeJS.LTS      # once; then reopen PowerShell
+cd socratic-tutor\desktop
+npm.cmd install
+npm.cmd run app                        # build and open
+npm.cmd run dist                       # make release\StudyDesk Setup x.y.z.exe
 ```
-Close and reopen PowerShell afterwards.
+If PowerShell says *running scripts is disabled*, either use `npm.cmd` as above or run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
 
-**b. Claude Code** — you already have it. Check you're signed in:
-```powershell
-claude -p "say hi"
+## Connect your AIs (one click each)
+
+Click **AI & tasks** (bottom right) → **Your AIs**. Each AI has:
+
+- **Install**: opens a PowerShell window that installs it (Claude Code, Antigravity, Codex or Ollama).
+- **Sign in**: opens a window where you sign in with your account in the browser
+  (for the local model: **Download model**).
+- **Test**: sends one tiny request. A green **Connected** means it works.
+- **Advanced**: command path, model, and extra options.
+
+You only need one AI to start. The card turns green by itself when setup finishes.
+
+## Choose who does what
+
+**AI & tasks → Who does what** lets you pick the AI for each task:
+
+| Task | Where it shows up |
+| --- | --- |
+| Explanations | Explain page / selection / figure, Steps |
+| Ask (chat) | Questions about a selection |
+| Quizzes & grading | Check, practice, exam mode |
+| Skill maps & study aids | Skill map, flashcards, cheat sheets, search by meaning |
+| Reading page pictures | Find figures on a page (needs an AI that can see images) |
+| Animated visuals | **Animate it** under every explanation |
+
+Quick setups: *Claude + Gemini visuals* (default), *Mix the best of each*,
+*Everything on Claude*, *Free & offline*. Changes apply to the next request.
+
+## Updates
+
+**AI & tasks → Updates** → **Check for updates** → **Download update** →
+**Restart & install**. StudyDesk also checks quietly when it starts and shows an
+**Update** badge on the button. A downloaded update also installs the next time you close
+the app. Your courses and settings are kept.
+
+Updates work in the installed app (not the portable .exe, and not `npm run app`).
+
+### Publishing a new version (maintainer)
+
+Updates come from GitHub Releases on the **public** repo `igal10502/studydesk-releases`
+(so the app needs no key to download; the code here can stay private).
+
+1. Once: create that public repo, make a fine-grained token with *Contents: read & write*
+   on it, and save it in this repo as the Actions secret `RELEASES_TOKEN`.
+2. Bump `"version"` in `desktop/package.json` (e.g. `1.1.0`), commit, then:
+   ```powershell
+   git tag desktop-v1.1.0
+   git push origin desktop-v1.1.0
+   ```
+   The **Desktop release** workflow builds the installer and publishes the release.
+   Or locally: `$env:GH_TOKEN="<token>"; npm.cmd run release`.
+
+## How it works
+
 ```
-If it asks you to log in, run `claude` once, choose your Claude account, then `/exit`.
-
-**c. Antigravity CLI** (for the Gemini animations)
-```powershell
-irm https://antigravity.google/cli/install.ps1 | iex
-agy login
-agy -p "say hi"
-```
-`agy login` opens your browser — sign in with your Google account.
-
-## 2. Build and run
-
-```powershell
-cd path\to\socratic-tutor\desktop
-npm install
-npm run app        # build + open the app
+ React app (sandboxed renderer)            Electron main process              Your PC
+ ──────────────────────────────            ─────────────────────              ───────
+ Platform interface ──IPC (preload)──▶     electron/ai.cjs  ── task router ─▶ claude -p    (stream-json)
+   ask / askJson / store / files             routes[task] → provider        ─▶ agy -p       (request.md)
+   (each call tagged with its task)                                         ─▶ codex exec   (read-only sandbox)
+                                                                            ─▶ Ollama HTTP  (127.0.0.1)
+ VisualPanel ◀── app://visual/<id> ◀──     strict-CSP origin per visual
+ AI & tasks  ◀── status / setup / test     electron/updater.cjs ─▶ GitHub Releases (electron-updater)
 ```
 
-To get a normal installer with a Start-menu shortcut:
-```powershell
-npm run dist
-```
-That makes `release\StudyDesk Setup 1.0.0.exe` (installer) and
-`release\StudyDesk-portable-1.0.0.exe` (no install needed).
+- `src/platform/desktopPlatform.ts`: the same `Platform` interface as the web edition's
+  `claudePlatform.ts`, so the whole app runs unchanged on top of local files + CLIs.
+- `src/tutor/client.ts`: tags every call with its task (`explain`, `chat`, `check`,
+  `organize`, `read`, `visuals`).
+- `electron/ai.cjs`: one runner per AI. Prompts go in on stdin or a temp file, never on a
+  shell line. Claude may only use **Read** (to see page images); Codex runs in a
+  **read-only sandbox**; setup windows run only fixed install/login commands.
+- **Visual sandbox**: generated HTML is served from its own `app://visual/` origin with
+  `default-src 'none'` in an `<iframe sandbox="allow-scripts">`. It can animate but can't
+  reach the network, your files or the app.
+- App window: `contextIsolation`, `sandbox`, no Node in the page, and a CSP.
 
-## 3. Using it
+## Troubleshooting
 
-1. Click the **AI** button (bottom right). Both dots should be green. Press **Test Claude** and **Test Gemini**.
-2. Create a course, drop in your PDFs/PowerPoints, open one.
-3. In the **Explain** tab press **Explain this page** — Claude explains it (it also *sees* the page image).
-4. Under the explanation, in **Animated visual**, optionally type what to focus on
-   (e.g. *"the ready queue at each step"*) and press **Animate it**.
-   Gemini draws a step-by-step animation with Play / Back / Next. **Full screen** for a big view.
-   Visuals are saved, so reopening the same explanation shows it instantly.
-
-Keys in the visual: **Space** play/pause, **← →** step.
-
-## How it works (for your CV)
-
-```
- React app (renderer, sandboxed)          Electron main process               Your PC
- ───────────────────────────────          ─────────────────────               ───────
- Platform interface  ──IPC (preload)──▶   electron/ai.cjs ──spawn──▶  claude -p  (stream-json)
-   ask / askJson / store / files                          ──spawn──▶  agy -p     (HTML visual)
- VisualPanel  ◀── app://visual/<id>  ◀──  strict-CSP origin for each visual
-```
-
-- `src/platform/desktopPlatform.ts` — the same `Platform` interface the artifact used
-  (`claudePlatform.ts`), so the whole app runs unchanged on top of local files + CLIs.
-- `electron/ai.cjs` — runs the CLIs. Prompts go in on **stdin** / a temp file, never on a shell
-  line. Claude may use only the **Read** tool (to look at the page images); Bash, Write, Edit and
-  web tools are blocked. Output is streamed (`--output-format stream-json`).
-- **Visual sandbox** — Gemini's HTML is served from its own `app://visual/` origin with a CSP of
-  `default-src 'none'` and shown in an `<iframe sandbox="allow-scripts">`: it can animate, but it
-  can't touch the network, your files or the app.
-- The app window: `contextIsolation`, `sandbox`, no Node in the page, a CSP, and links open in
-  your normal browser.
-
-### Model tiers
-Quick calls → `haiku`, normal → `sonnet`, **Go deeper** → `opus`. Change them in
-`%APPDATA%\StudyDesk\ai-settings.json`.
-
-### If something's off
-- **Red dot for Claude/Gemini**: the app couldn't find the command. In the AI panel set
-  *Command* to the full path (find it with `where.exe claude` / `where.exe agy`), Save, restart.
-- **Gemini test fails but `agy -p "hi"` works in PowerShell**: your `agy` version may want
-  different flags. Edit *Arguments* in the AI panel (default `["-p", "{prompt}"]`; `{prompt}` is
-  replaced by the instruction).
-- **"Your Claude session expired"**: run `claude` once in PowerShell and log in again.
-- **Usage limit**: the app uses your normal Claude / Google plan limits.
+- **Red dot / "Not installed" after installing**: press **Check again**. Still red? Run
+  `where.exe claude` (or `agy`, `codex`) and paste the path into **Advanced → Command**.
+- **"Your sign-in expired"**: press **Sign in again** for that AI.
+- **Gemini answers with nothing**: some Antigravity versions print nothing when run from an
+  app. Set **Advanced → Arguments** to `["-p","{prompt}","--output-format","json"]`.
+- **Local model is slow or can't see pictures**: pick a vision model in **Advanced → Model**
+  (e.g. `gemma3:4b`, `qwen2.5vl:7b`), or route **Reading page pictures** to another AI.
+- **Usage limit reached**: route that task to a different AI for now.
 
 ## Development
 
 ```powershell
-npm run app:dev       # hot-reload: Vite + Electron
-npm test              # unit tests (Vitest)
-npm run test:bridge   # checks electron/ai.cjs against fake claude/agy programs
+npm.cmd run app:dev       # hot reload: Vite + Electron
+npm.cmd test              # unit tests (Vitest; needs Node 24 for the pdf.js tests)
+npm.cmd run test:bridge   # every AI runner against fake claude/agy/codex/Ollama
 ```
 
-`docs/` holds copies of the artifact-edition spec and notes. The tutor prompt is read at build
-time from `../backend/prompts/socratic_tutor.md`, shared with the other editions. Keep this for your own use: it runs
-your personal Claude and Google sign-ins, so don't hand out builds that use your account.
+The tutor prompt is shared with the web edition: `../prompts/socratic_tutor.md`.
+This app uses your personal sign-ins, so don't hand out builds that are signed in as you.
