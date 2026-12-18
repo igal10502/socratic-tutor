@@ -78,7 +78,7 @@ export function describeError(err: PlatformError): string {
       return 'Page images cannot be sent here, so the tutor reads the text only.'
     case 'rate_limited':
       return err.reason === 'usage_limit'
-        ? 'You have reached your Claude usage limit. Try again later.'
+        ? 'You have reached your AI plan’s usage limit. Try again later, or pick another AI for this task.'
         : 'Too many requests right now. Wait a moment, then try again.'
     case 'session_expired':
       return 'Your Claude session expired. Sign in again, then retry.'
@@ -98,6 +98,11 @@ export function describeError(err: PlatformError): string {
       return "Couldn't load this PDF. Re-select the file to open it again."
     case 'cancelled':
       return ''
+    // Desktop app: the AI picked for this task isn't set up, or took too long. Its message says what to do.
+    case 'not_installed':
+    case 'timeout_ai':
+    case 'invalid_output':
+      return err.message
     default:
       return 'The answer was interrupted. Retry when you are ready.'
   }

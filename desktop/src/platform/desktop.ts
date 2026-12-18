@@ -1,15 +1,59 @@
 // Types for window.studydesk, the bridge electron/preload.cjs exposes in the desktop app.
-import type { AskInput, ModelTier, StoreDoc } from './types.ts'
+import type { AskInput, ModelTier, StoreDoc, TaskName } from './types.ts'
 
-export interface DesktopCliStatus {
+export type ProviderId = 'claude' | 'gemini' | 'codex' | 'ollama'
+
+export interface ProviderInfo {
+  id: ProviderId
+  name: string
+  via: string
+  plan: string
+  kind: 'cli' | 'http'
+  /** true, false, or 'model' (depends on the local model) */
+  images: boolean | 'model'
+  loginNote?: string
+  site?: string
+}
+
+export interface TaskInfo {
+  id: TaskName
+  label: string
+  hint: string
+}
+
+export interface ProviderStatus {
   found: boolean
+  /** Installed and usable (for the local model: running with the model downloaded). */
+  ready: boolean
+  running?: boolean
   path?: string
   version?: string
+  models?: string[]
+  note?: string
+  /** When a Test last passed (ms), or null. */
+  verified: number | null
+}
+
+export interface ProviderConfig {
+  command?: string
+  model?: string
+  url?: string
+  args?: string[]
+  models?: Record<ModelTier, string>
+  extraArgs?: string[]
 }
 
 export interface DesktopSettings {
-  claude: { command: string; models: Record<ModelTier, string>; extraArgs: string[] }
-  gemini: { command: string; args: string[]; promptVia: 'arg' | 'stdin' }
+  providers: Record<ProviderId, ProviderConfig>
+  routes: Record<TaskName, ProviderId>
+  verified: Partial<Record<ProviderId, number>>
+}
+
+export interface DesktopStatus {
+  tasks: TaskInfo[]
+  providers: ProviderInfo[]
+  status: Record<ProviderId, ProviderStatus>
+  settings: DesktopSettings
 }
 
 export interface DesktopAiEvent {
@@ -36,20 +80,40 @@ export interface DesktopBridge {
     ask(
       id: string,
       input: AskInput,
-      opts: { tier?: ModelTier; json?: boolean; images?: Array<{ bytes: Uint8Array; ext: string }> },
+      opts: { task?: TaskName; tier?: ModelTier; json?: boolean; images?: Array<{ bytes: Uint8Array; ext: string }> },
       onEvent?: (ev: DesktopAiEvent) => void,
-    ): Promise<{ text: string; truncated: boolean }>
+    ): Promise<{ text: string; truncated: boolean; provider?: ProviderId }>
     visual(
       id: string,
       req: { title: string; explanation: string; extra?: string },
       onEvent?: (ev: DesktopAiEvent) => void,
-    ): Promise<{ html: string }>
+    ): Promise<{ html: string; provider?: ProviderId }>
     host(html: string): Promise<string>
     cancel(id: string): void
-    status(): Promise<{ claude: DesktopCliStatus; gemini: DesktopCliStatus; settings: DesktopSettings }>
-    saveSettings(patch: Partial<DesktopSettings>): Promise<DesktopSettings>
+    status(): Promise<DesktopStatus>
+    saveSettings(patch: { providers?: Partial<Record<ProviderId, ProviderConfig>>; routes?: Partial<Record<TaskName, ProviderId>> }): Promise<DesktopSettings>
+    /** Opens a PowerShell window that installs or signs in to one AI. */
+    setup(provider: ProviderId, step: 'install' | 'login'): Promise<{ opened: boolean; script?: string }>
+    test(id: string, provider: ProviderId, onEvent?: (ev: DesktopAiEvent) => void): Promise<{ text: string }>
   }
   openDataFolder(): Promise<string>
+  updates: {
+    state(): Promise<UpdateState & { current: string; supported: boolean; reason: string | null }>
+    check(): Promise<UpdateState>
+    download(): Promise<UpdateState>
+    install(): Promise<boolean>
+    onChange(fn: (s: UpdateState) => void): () => void
+  }
+}
+
+export interface UpdateState {
+  phase: 'idle' | 'checking' | 'available' | 'latest' | 'downloading' | 'ready' | 'error'
+  /** The new version, when there is one. */
+  version: string | null
+  percent: number
+  error: string | null
+  notes: string | null
+  checkedAt: number | null
 }
 
 declare global {

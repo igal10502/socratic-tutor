@@ -1,0 +1,39 @@
+# Builds the Windows installer and publishes it as a GitHub Release, which is where the
+# app's "Check for updates" looks. Run it by pushing a tag like desktop-v1.1.0
+# (the version must match desktop/package.json), or from the Actions tab.
+#
+# One-time setup:
+#   1. Create a PUBLIC repo named "studydesk-releases" (empty is fine). The app downloads
+#      updates from it without any key; your code stays private here.
+#   2. Create a fine-grained token with "Contents: Read and write" on studydesk-releases,
+#      and add it to this repo as the secret RELEASES_TOKEN (Settings > Secrets > Actions).
+name: Desktop release
+
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:bridge
+      - name: Build and publish installer
+        run: npm run release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}

@@ -3,7 +3,7 @@
 // this view, and whether images are off (text-only mode). Never retries.
 import { useSyncExternalStore } from 'react'
 import { actionFor, describeError, toPlatformError } from '../platform/errors.ts'
-import type { AskResult, Platform, PlatformError } from '../platform/types.ts'
+import type { AskResult, Platform, PlatformError, TaskName } from '../platform/types.ts'
 import type { CallSpec } from './calls.ts'
 
 export type Speed = 'fast' | 'thorough'
@@ -44,6 +44,26 @@ export interface Tutor {
   runJson(spec: CallSpec, opts?: RunOptions): Promise<unknown>
 }
 
+/** Which task a call belongs to (the user picks an AI per task in the desktop app). */
+const TASK_OF: Record<string, TaskName> = {
+  default: 'explain',
+  trace: 'explain',
+  chat: 'chat',
+  question: 'check',
+  grade: 'check',
+  draw: 'check',
+  practice: 'check',
+  assessQuestions: 'check',
+  assessGrade: 'check',
+  skillMap: 'organize',
+  meaning: 'organize',
+  flashcards: 'organize',
+  cheatSheet: 'organize',
+  vision: 'read',
+}
+
+export const taskOf = (spec: Pick<CallSpec, 'fixture'>): TaskName => TASK_OF[spec.fixture] ?? 'explain'
+
 export function createTutor(platform: Platform): Tutor {
   let state: TutorState = {
     calls: 0,
@@ -75,6 +95,7 @@ export function createTutor(platform: Platform): Tutor {
     set({ calls: state.calls + 1 })
     return {
       tier: spec.tier,
+      task: taskOf(spec),
       ...(state.speed === 'fast' && spec.tier !== 'complex' ? { effort: 'low' as const } : {}),
       cache: spec.cache,
       fixture: spec.fixture,

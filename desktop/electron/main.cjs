@@ -11,6 +11,7 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { pathToFileURL } = require('node:url')
 const ai = require('./ai.cjs')
+const { setupUpdater } = require('./updater.cjs')
 
 const DEV_URL = process.env.STUDYDESK_DEV_URL // set by `npm run app:dev`
 const DIST = path.join(__dirname, '..', 'dist')
@@ -23,12 +24,6 @@ protocol.registerSchemesAsPrivileged([
 
 let DATA, STORE_DIR, FILES_DIR, SETTINGS_FILE
 
-const DEFAULT_SETTINGS = {
-  claude: { command: 'claude', models: { quick: 'haiku', default: 'sonnet', complex: 'opus' }, extraArgs: [] },
-  // Antigravity CLI: Google's free / Google AI Pro access since June 2026. {prompt} is replaced by a short instruction.
-  gemini: { command: 'agy', args: ['-p', '{prompt}'], promptVia: 'arg' },
-}
-
 function initPaths() {
   DATA = app.getPath('userData')
   STORE_DIR = path.join(DATA, 'store')
@@ -40,15 +35,13 @@ function initPaths() {
 
 function readSettings() {
   try {
-    const s = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'))
-    return {
-      claude: { ...DEFAULT_SETTINGS.claude, ...s.claude, models: { ...DEFAULT_SETTINGS.claude.models, ...s.claude?.models } },
-      gemini: { ...DEFAULT_SETTINGS.gemini, ...s.gemini },
-    }
+    return ai.normalizeSettings(JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')))
   } catch {
-    return structuredClone(DEFAULT_SETTINGS)
+    return ai.defaultSettings()
   }
 }
+
+const saveSettings = (s) => writeAtomic(SETTINGS_FILE, JSON.stringify(s, null, 2))
 
 // Store keys contain characters Windows filenames can't hold (':'), so name files by base64url.
 const keyFile = (key) => path.join(STORE_DIR, Buffer.from(key, 'utf8').toString('base64url') + '.json')
@@ -111,8 +104,11 @@ function registerIpc() {
     const ctl = new AbortController()
     jobs.set(id, ctl)
     try {
-      return await ai.askClaude(input, {
-        ...opts,
+      return await ai.ask(input, {
+        task: opts?.task,
+        tier: opts?.tier,
+        json: opts?.json,
+        images: opts?.images,
         settings: readSettings(),
         signal: ctl.signal,
         onText: (text) => send(e.sender, id, { type: 'text', text }),
@@ -142,18 +138,52 @@ function registerIpc() {
   ipcMain.on('ai:cancel', (_e, id) => jobs.get(id)?.abort())
 
   ipcMain.handle('ai:status', async () => {
-    const s = readSettings()
-    const [claude, gemini] = await Promise.all([ai.versionOf(s.claude.command), ai.versionOf(s.gemini.command)])
-    return { claude, gemini, settings: s }
+    const settings = readSettings()
+    return { ...ai.catalog(), status: await ai.status(settings), settings }
   })
+  // patch: { providers?: {id: partial cfg}, routes?: {task: providerId} }
   ipcMain.handle('ai:settings', async (_e, patch) => {
     const s = readSettings()
-    const next = {
-      claude: { ...s.claude, ...(patch?.claude ?? {}) },
-      gemini: { ...s.gemini, ...(patch?.gemini ?? {}) },
+    for (const [id, cfg] of Object.entries(patch?.providers ?? {})) {
+      if (ai.PROVIDERS[id] && cfg && typeof cfg === 'object') s.providers[id] = { ...s.providers[id], ...cfg }
     }
-    await writeAtomic(SETTINGS_FILE, JSON.stringify(next, null, 2))
+    for (const [task, id] of Object.entries(patch?.routes ?? {})) {
+      if (ai.TASKS.some((t) => t.id === task) && ai.PROVIDERS[id]) s.routes[task] = id
+    }
+    const next = ai.normalizeSettings(s)
+    await saveSettings(next)
     return next
+  })
+  // Easy connect: opens a PowerShell window that installs or signs in to one AI.
+  ipcMain.handle('ai:setup', (_e, id, step) => {
+    if (!ai.PROVIDERS[id] || (step !== 'install' && step !== 'login')) throw new Error('bad setup request')
+    return ai.openSetupWindow(id, step, readSettings())
+  })
+  // One tiny real request; remembers that this AI works.
+  ipcMain.handle('ai:test', async (e, jobId, id) => {
+    const ctl = new AbortController()
+    jobs.set(jobId, ctl)
+    const s = readSettings()
+    try {
+      const r = await ai.ask('Reply with exactly: StudyDesk connected. Then one short friendly sentence to a student.', {
+        settings: s,
+        provider: id,
+        tier: 'quick',
+        signal: ctl.signal,
+        onText: (text) => send(e.sender, jobId, { type: 'text', text }),
+      })
+      s.verified[id] = Date.now()
+      await saveSettings(s)
+      return { text: r.text }
+    } catch (err) {
+      if (s.verified[id]) {
+        delete s.verified[id]
+        await saveSettings(s)
+      }
+      return { error: err && typeof err === 'object' && err.code ? err : { code: 'upstream_error', message: String(err?.message ?? err) } }
+    } finally {
+      jobs.delete(jobId)
+    }
   })
   ipcMain.handle('app:openData', () => shell.openPath(DATA))
 }
@@ -238,6 +268,7 @@ app.whenReady().then(() => {
   initPaths()
   serveApp()
   registerIpc()
+  setupUpdater()
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: 'fileMenu' },

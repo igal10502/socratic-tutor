@@ -12,7 +12,11 @@ export interface ChatTurn {
 /** A prompt string, or turns that start and end with a user turn. */
 export type AskInput = string | ChatTurn[]
 
+/** Which part of the app is asking; the desktop app routes each to the AI the user picked. */
+export type TaskName = 'explain' | 'chat' | 'check' | 'organize' | 'read' | 'visuals'
+
 export interface AskOptions {
+  task?: TaskName
   /** Called with the WHOLE answer so far; assign it, never append. */
   onText?: (text: string) => void
   /** A new AbortController per call. */

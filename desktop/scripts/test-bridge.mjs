@@ -1,7 +1,8 @@
-// Checks electron/ai.cjs against fake `claude` and `agy` programs (no network, no accounts).
-// Run: npm run test:bridge
+// Checks electron/ai.cjs against fake `claude`, `agy` and `codex` programs and a fake
+// Ollama server (no network, no accounts). Run: npm run test:bridge
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -29,7 +30,9 @@ process.stdin.on('end', () => {
   if (input.includes('FAIL_LOGIN')) { console.log(JSON.stringify({type:'result',subtype:'error',is_error:true,result:'Not logged in · Please run /login'})); process.exit(1) }
   const model = args[args.indexOf('--model') + 1]
   const imgs = (input.match(/page-\\d\\.png/g) || []).length
-  const answer = input.includes('ONLY the JSON') ? '\`\`\`json\\n{"ok":true,"model":"' + model + '"}\\n\`\`\`' : 'Hello from ' + model + ' with ' + imgs + ' image(s).'
+  const answer = input.includes('ONLY the JSON') ? '{"ok":true,"by":"claude"}'
+    : input.includes('ONE self-contained HTML') ? '\`\`\`html\\n<!doctype html><html><body>claude-visual</body></html>\\n\`\`\`'
+    : 'Hello from ' + model + ' with ' + imgs + ' image(s).'
   for (const part of answer.match(/.{1,6}/gs)) console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:part}}}))
   console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:answer}))
 })`)
@@ -39,58 +42,141 @@ const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('agy 1.5.21'); process.exit(0) }
 const fs = await import('node:fs')
 const brief = fs.readFileSync('request.md', 'utf8')
-if (!brief.includes('Round robin')) { console.error('no brief'); process.exit(2) }
-console.log('Sure! Here it is:\\n\`\`\`html\\n<!doctype html><html><head></head><body><svg></svg><script>/*anim*/</script></body></html>\\n\`\`\`')`)
+const answer = brief.includes('ONE self-contained HTML')
+  ? 'Sure! Here it is:\\n\`\`\`html\\n<!doctype html><html><head></head><body><svg></svg></body></html>\\n\`\`\`'
+  : 'gemini says hi'
+if (args.includes('json')) console.log(JSON.stringify({ conversation_id: 'x', status: 'ok', response: answer }))
+else console.log(answer)`)
 
-const settings = {
-  claude: { command: claude, models: { quick: 'haiku', default: 'sonnet', complex: 'opus' }, extraArgs: [] },
-  gemini: { command: agy, args: ['-p', '{prompt}'], promptVia: 'arg' },
-}
+const codex = fake('codex', `
+const fs = await import('node:fs')
+const args = process.argv.slice(2)
+if (args.includes('--version')) { console.log('codex-cli 0.99.0'); process.exit(0) }
+let input = ''
+process.stdin.on('data', d => input += d)
+process.stdin.on('end', () => {
+  if (args[0] !== 'exec' || !args.includes('--skip-git-repo-check') || args.at(-1) !== '-') { console.error('bad args ' + args.join(' ')); process.exit(2) }
+  const out = args[args.indexOf('--output-last-message') + 1]
+  const imgs = args.filter((a, i) => args[i - 1] === '--image').length
+  console.error('[progress noise on stderr]')
+  console.log('noise on stdout')
+  fs.writeFileSync(out, (input.includes('ONLY the JSON') ? '{"by":"codex"}' : 'codex answer, images=' + imgs) + '\\n')
+})`)
 
-// 1. streaming text + model tier + images
-const seen = []
-const r = await ai.askClaude('Explain round robin.', {
-  settings, tier: 'complex', images: [{ bytes: new Uint8Array([1, 2, 3]), ext: '.png' }], onText: (t) => seen.push(t),
+// Fake Ollama server
+const server = http.createServer((req, res) => {
+  if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'gemma3:4b' }] }))
+  let body = ''
+  req.on('data', (d) => (body += d))
+  req.on('end', () => {
+    const b = JSON.parse(body)
+    if (b.model !== 'gemma3:4b') { res.statusCode = 404; return res.end('{"error":"model not found"}') }
+    const imgs = b.messages[0].images?.length ?? 0
+    for (const w of ['Local ', 'model ', `answer (${imgs} img)`]) res.write(JSON.stringify({ message: { content: w }, done: false }) + '\n')
+    res.end(JSON.stringify({ done: true }) + '\n')
+  })
 })
-assert.equal(r.text, 'Hello from opus with 1 image(s).')
-assert.ok(seen.length > 2 && seen.at(-1) === r.text, 'streams growing text')
-console.log('ok  claude streams, picks the model, passes page images')
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const url = `http://127.0.0.1:${server.address().port}`
 
-// 2. chat turns
-const r2 = await ai.askClaude([{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'yo' }, { role: 'user', content: 'again' }], { settings })
-assert.match(r2.text, /sonnet/)
-console.log('ok  chat turns default to sonnet')
+const settings = ai.normalizeSettings({
+  providers: {
+    claude: { command: claude },
+    gemini: { command: agy },
+    codex: { command: codex },
+    ollama: { command: 'ollama-not-here', url, model: 'gemma3:4b' },
+  },
+})
+const img = [{ bytes: new Uint8Array([1, 2, 3]), ext: '.png' }]
+const ok = (m) => console.log('ok  ' + m)
 
-// 3. JSON mode
-const r3 = await ai.askClaude('give json', { settings, json: true })
-assert.match(r3.text, /"ok":true/)
-console.log('ok  JSON mode')
+// --- settings ---
+const legacy = ai.normalizeSettings({ claude: { command: 'C:\\claude.exe' }, gemini: { command: 'agy', args: ['-p', '{prompt}'], promptVia: 'arg' } })
+assert.equal(legacy.providers.claude.command, 'C:\\claude.exe')
+assert.equal(legacy.routes.visuals, 'gemini')
+assert.equal(legacy.providers.gemini.promptVia, undefined)
+ok('old settings file migrates')
 
-// 4. login error is mapped
-await assert.rejects(ai.askClaude('FAIL_LOGIN', { settings }), (e) => e.code === 'session_expired')
-console.log('ok  "not logged in" -> session_expired')
+// --- routing: each task goes to the AI picked for it ---
+const routed = { ...settings, routes: { ...settings.routes, explain: 'claude', check: 'codex', chat: 'ollama', organize: 'gemini' } }
+const seen = []
+const r1 = await ai.ask('Explain round robin.', { settings: routed, task: 'explain', tier: 'complex', images: img, onText: (t) => seen.push(t) })
+assert.equal(r1.text, 'Hello from opus with 1 image(s).')
+assert.equal(r1.provider, 'claude')
+assert.ok(seen.length > 2, 'claude streams')
+ok('explain -> Claude (streams, model tier, page image)')
 
-// 5. missing CLI
-await assert.rejects(ai.askClaude('x', { settings: { ...settings, claude: { ...settings.claude, command: 'definitely-not-here-xyz' } } }), (e) => e.code === 'not_installed')
-console.log('ok  missing CLI -> not_installed')
+const r2 = await ai.ask('quiz me', { settings: routed, task: 'check', json: true, images: img })
+assert.equal(r2.text, '{"by":"codex"}')
+assert.equal(r2.provider, 'codex')
+ok('check -> ChatGPT via Codex (answer file, not stdout noise)')
 
-// 6. cancel
+const r2b = await ai.ask('hi', { settings: routed, task: 'check', images: img })
+assert.equal(r2b.text, 'codex answer, images=1')
+ok('Codex gets page images with --image')
+
+const r3 = await ai.ask([{ role: 'user', content: 'hi' }], { settings: routed, task: 'chat', images: img })
+assert.equal(r3.text, 'Local model answer (1 img)')
+assert.equal(r3.provider, 'ollama')
+ok('chat -> local model via Ollama (streams, images)')
+
+const r4 = await ai.ask('organize', { settings: routed, task: 'organize' })
+assert.equal(r4.text, 'gemini says hi')
+ok('organize -> Gemini via Antigravity')
+
+const jsonArgs = { ...routed, providers: { ...routed.providers, gemini: { ...routed.providers.gemini, args: ['-p', '{prompt}', '--output-format', 'json'] } } }
+const r5 = await ai.ask('organize', { settings: jsonArgs, task: 'organize' })
+assert.equal(r5.text, 'gemini says hi')
+ok('Gemini --output-format json envelope is unwrapped')
+
+// --- visuals on any AI ---
+const v1 = await ai.makeVisual({ title: 'RR', explanation: 'x' }, { settings })
+assert.equal(v1.provider, 'gemini')
+assert.match(v1.html, /^<!doctype html>/)
+const v2 = await ai.makeVisual({ title: 'RR', explanation: 'x' }, { settings: { ...settings, routes: { ...settings.routes, visuals: 'claude' } } })
+assert.equal(v2.provider, 'claude')
+assert.match(v2.html, /claude-visual/)
+ok('visuals work on Gemini and on Claude')
+
+// --- errors ---
+await assert.rejects(ai.ask('FAIL_LOGIN', { settings, task: 'explain' }), (e) => e.code === 'session_expired')
+ok('"not logged in" -> session_expired')
+const missing = { ...settings, providers: { ...settings.providers, codex: { command: 'definitely-not-here-xyz' } } }
+await assert.rejects(ai.ask('x', { settings: missing, provider: 'codex' }), (e) => e.code === 'not_installed' && /Install for ChatGPT/.test(e.message))
+ok('missing CLI -> not_installed with a fix')
+const badModel = { ...settings, providers: { ...settings.providers, ollama: { ...settings.providers.ollama, model: 'nope' } } }
+await assert.rejects(ai.ask('x', { settings: badModel, provider: 'ollama' }), (e) => e.code === 'not_installed' && /isn’t downloaded/.test(e.message))
+ok('local model not downloaded -> clear message')
 const ctl = new AbortController()
-const p = ai.askClaude('slow', { settings, signal: ctl.signal })
+const p = ai.ask('slow', { settings, provider: 'claude', signal: ctl.signal })
 ctl.abort()
-await p.then(() => console.log('ok  cancel (finished before abort)'), (e) => { assert.equal(e.code, 'cancelled'); console.log('ok  cancel') })
+await p.then(() => ok('cancel (finished first)'), (e) => { assert.equal(e.code, 'cancelled'); ok('cancel') })
 
-// 7. Gemini visual
-const v = await ai.makeVisual({ title: 'Round robin', explanation: 'Round robin gives each process a time slice.' }, { settings })
-assert.match(v.html, /^<!doctype html>/)
-assert.match(v.html, /<\/html>$/)
-console.log('ok  Gemini visual: brief in a file, HTML extracted from the reply')
+// --- status + setup ---
+const st = await ai.status(settings)
+assert.equal(st.claude.ready, true)
+assert.equal(st.codex.ready, true)
+assert.equal(st.ollama.ready, true)
+assert.equal(st.ollama.running, true)
+const st2 = await ai.status(badModel)
+assert.equal(st2.ollama.ready, false)
+assert.match(st2.ollama.note, /isn’t downloaded/)
+ok('status for every AI')
 
-// 8. status
-const st = await ai.versionOf(claude)
-assert.equal(st.found, true)
-assert.match(st.version, /9\.9\.9/)
-console.log('ok  status check')
+const s1 = ai.setupScript('claude', 'install', settings)
+assert.match(s1, /irm https:\/\/claude\.ai\/install\.ps1 \| iex/)
+const s2 = ai.setupScript('ollama', 'login', { ...settings, providers: { ...settings.providers, ollama: { model: 'gemma3:4b; rm -rf /' } } })
+assert.match(s2, /ollama pull gemma3:4brm-rf\//)
+assert.doesNotMatch(s2, /;\s*rm/)
+const s3 = ai.setupScript('codex', 'login', settings)
+assert.match(s3, /codex login/)
+ok('setup scripts: fixed commands only, model name sanitised')
 
+const cat = ai.catalog()
+assert.deepEqual(cat.tasks.map((t) => t.id), ['explain', 'chat', 'check', 'organize', 'read', 'visuals'])
+assert.deepEqual(cat.providers.map((p) => p.id), ['claude', 'gemini', 'codex', 'ollama'])
+ok('catalog')
+
+server.close()
 fs.rmSync(bin, { recursive: true, force: true })
 console.log('\nAll bridge checks passed.')

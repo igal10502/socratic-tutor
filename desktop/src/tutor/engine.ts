@@ -1,7 +1,7 @@
 // The tutor engine (SPEC.md 6): levels, promotion and demotion, the review queue,
 // drill choice and interleaving. Pure TypeScript, no I/O; the model never sets
 // levels. It returns a grade; applyGrade() turns it into the next state.
-// Rules from backend/prompts/socratic_tutor.md ("Leveling rules", "Teaching loop",
+// Rules from prompts/socratic_tutor.md ("Leveling rules", "Teaching loop",
 // "Drill types", "Spaced review"). Test vectors: engine.vectors.json.
 
 export type Mode = 'course' | 'exam' | 'interview' | 'lab' | 'cram'
