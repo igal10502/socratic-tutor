@@ -606,7 +606,10 @@ function openSetupWindow(id, step, settings) {
   const file = path.join(os.tmpdir(), 'studydesk', `setup-${id}-${step}-${Date.now()}.ps1`)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, '\ufeff' + script, 'utf8')
-  spawn('cmd.exe', ['/c', 'start', '"StudyDesk setup"', 'powershell.exe', '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', file], {
+  // Start PowerShell directly: detached + not hidden gives it its own console window.
+  // (Going through `cmd /c start "title" ...` breaks: Node escapes the quoted title and
+  // Windows then looks for a program called "setup\".)
+  spawn('powershell.exe', ['-NoLogo', '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', file], {
     detached: true,
     stdio: 'ignore',
     windowsHide: false,
