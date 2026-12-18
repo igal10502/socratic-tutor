@@ -29,7 +29,7 @@ describes what it protects, how, and what's left to you.
 ## What's up to you
 
 - **Protect your GitHub account with 2FA.** Whoever controls this repo controls updates.
-- **Protect release tags**: in Settings → Rules, add a tag ruleset for `desktop-v*` so only you can create release tags.
+- **Protect release tags**: in Settings → Rules, add a tag ruleset for `v*` so only you can create release tags.
 - **Turn on BitLocker** if the PC is a laptop or shared. Study data is stored unencrypted, like most desktop apps.
 - **Code signing (optional).** The installer isn't signed, so Windows shows *"Windows protected your PC"*. A certificate would remove that warning and let Windows check the publisher.
 - Only install AI tools from their official sources; the Install buttons use them.

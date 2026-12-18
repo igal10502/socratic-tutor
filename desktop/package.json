@@ -1,7 +1,7 @@
 {
   "name": "studydesk",
   "private": true,
-  "version": "1.0.5",
+  "version": "1.0.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -98,7 +98,8 @@
         "provider": "github",
         "owner": "igal10502",
         "repo": "socratic-tutor",
-        "releaseType": "release"
+        "releaseType": "release",
+        "vPrefixedTagName": true
       }
     ],
     "asar": true,
