@@ -93,7 +93,7 @@ export interface DesktopBridge {
     status(): Promise<DesktopStatus>
     saveSettings(patch: { providers?: Partial<Record<ProviderId, ProviderConfig>>; routes?: Partial<Record<TaskName, ProviderId>> }): Promise<DesktopSettings>
     /** Opens a PowerShell window that installs or signs in to one AI. */
-    setup(provider: ProviderId, step: 'install' | 'login'): Promise<{ opened: boolean; script?: string }>
+    setup(provider: ProviderId, step: 'install' | 'login'): Promise<{ opened: boolean; script?: string; commands?: string[] }>
     test(id: string, provider: ProviderId, onEvent?: (ev: DesktopAiEvent) => void): Promise<{ text: string }>
   }
   openDataFolder(): Promise<string>

@@ -64,6 +64,8 @@ function ProviderCard({
 }) {
   const st = stateOf(info, status)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [commands, setCommands] = useState<string[]>([])
+  const [copied, setCopied] = useState(false)
   const [testing, setTesting] = useState(false)
   const [adv, setAdv] = useState(false)
   const [command, setCommand] = useState(cfg.command ?? '')
@@ -74,17 +76,29 @@ function ProviderCard({
 
   const setup = async (step: 'install' | 'login') => {
     const r = await bridge.ai.setup(info.id, step)
-    if (r.opened) {
-      setMsg({
-        ok: true,
-        text:
-          step === 'install'
-            ? 'A PowerShell window opened and is installing it. When it says Done, press “Sign in”.'
-            : `A PowerShell window opened. ${info.loginNote ?? ''} When it says Done, press Test.`,
-      })
-      onChanged({ poll: true })
-    } else {
-      setMsg({ ok: false, text: `Run this in PowerShell:\n${r.script ?? ''}` })
+    const cmds = r.commands ?? []
+    setCommands(cmds)
+    setMsg(
+      r.opened
+        ? {
+            ok: true,
+            text:
+              step === 'install'
+                ? 'A PowerShell window should open and install it. When it says Done, press “Sign in”.'
+                : `A PowerShell window should open. ${info.loginNote ?? ''} When it says Done, press Test.`,
+          }
+        : { ok: false, text: 'Couldn’t open a PowerShell window here. Copy the commands below into PowerShell instead.' },
+    )
+    onChanged({ poll: true })
+  }
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(commands.join('\r\n'))
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setCopied(false)
     }
   }
 
@@ -175,6 +189,18 @@ function ProviderCard({
         >
           {msg.text}
         </p>
+      )}
+
+      {commands.length > 0 && (
+        <div className="mt-2 rounded-md border border-slate-800 bg-slate-950 p-2 text-xs">
+          <div className="mb-1 flex items-center gap-2 text-slate-400">
+            <span className="flex-1">No window? Paste these into PowerShell:</span>
+            <button type="button" className="text-indigo-300 hover:underline" onClick={() => void copy()}>
+              {copied ? 'Copied ✓' : 'Copy commands'}
+            </button>
+          </div>
+          <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-slate-200">{commands.join('\n')}</pre>
+        </div>
       )}
 
       {adv && (
