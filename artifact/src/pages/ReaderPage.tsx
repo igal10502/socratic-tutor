@@ -982,9 +982,9 @@ export function LocalReader({ page }: { page: number }) {
     ingestPdf(local.bytes, local.name, 'full').then(
       (r) => {
         primeIndex(`local:${local.name}`, r.pages)
-        if (alive) setInfo({ outline: r.outline, visualPages: r.visualPages })
+        if (alive) setInfo({ outline: r.outline, visualPages: local.visualPages ?? r.visualPages })
       },
-      () => alive && setInfo({ outline: [], visualPages: [] }),
+      () => alive && setInfo({ outline: [], visualPages: local.visualPages ?? [] }),
     )
     return () => {
       alive = false
@@ -997,7 +997,7 @@ export function LocalReader({ page }: { page: number }) {
       <Page>
         <TopBar />
         <div className="flex flex-wrap items-center gap-3 p-6">
-          <span>An unsaved PDF only stays open until the page reloads.</span>
+          <span>An unsaved file only stays open until the page reloads.</span>
           <OpenWithoutSaving label="Open it again" />
         </div>
       </Page>
@@ -1015,7 +1015,7 @@ export function LocalReader({ page }: { page: number }) {
       page={page}
       go={go}
       hrefFor={hrefFor}
-      notice="Not saved: this PDF closes when the page reloads."
+      notice="Not saved: this file closes when the page reloads."
     />
   )
 }

@@ -67,8 +67,18 @@ describe('App', () => {
     render(<App platform={await make(['db', 'assets'])} />)
     expect(await screen.findByText(/Saving isn't available in this view/)).toBeInTheDocument()
     expect(screen.getByText(/Uploading PDFs needs edit access/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Open a PDF without saving' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open a file without saving' })).toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'New course' })).toBeNull()
+  })
+
+  it('A-02: opening an unsupported file without saving says why and stays on the library', async () => {
+    const { container } = render(<App platform={await make(['db', 'assets'])} />)
+    await screen.findByRole('button', { name: 'Open a file without saving' })
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    const file = new File(['a,b\n1,2\n'], 'grades.csv', { type: 'text/csv' })
+    fireEvent.change(input, { target: { files: [file] } })
+    expect(await screen.findByText(/grades\.csv: \.csv files aren’t supported yet/)).toBeInTheDocument()
+    expect(location.hash).not.toMatch(/^#read/)
   })
 
   it('asks in a page dialog before deleting a course', async () => {

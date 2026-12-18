@@ -499,6 +499,37 @@ on the same page. This was the last A1 "Done when" item.
 - **4 December 2026, claude.ai:** the user ran a search by meaning in the
   published artifact (`5f0d5d9`) and confirmed it works.
 
+## Word conversion, checked against Word (user report, 5 December 2026)
+
+A real Hebrew course handout (.docx, 15 tables, code spans, lists) converted
+badly. Word's own PDF of it (exported with Word, not committed) was the reference.
+
+- **D-63 Put back what docx-preview drops** (`convert/office.ts`, docx-preview 0.4.1):
+  - `w:bidiVisual`: right-to-left tables came out mirrored. Those tables get
+    `direction: rtl`; each paragraph keeps the direction it had.
+  - Theme fonts: only `majorHAnsi`/`minorHAnsi` were defined, so text in
+    `majorBidi` (Hebrew) fell back to the page's sans-serif and every line broke
+    differently. All `--docx-{major,minor}{Ascii,HAnsi,EastAsia,Bidi}-font`
+    are defined from the theme; a blank script font is taken by the document's
+    language, as Word does.
+  - `w:contextualSpacing`: no gap between paragraphs of the same style (list
+    items, code lines).
+  - `w:tblHeader`: header rows are repeated on each page a table runs onto.
+  - Tables are matched to the XML by order; if the counts differ, nothing is changed.
+- **D-64 Page capture** (`convert/capture.ts`): docx-preview breaks pages only
+  where Word last did, so a section can be several pages tall.
+  - Pages after the first get the section's top and bottom margins.
+  - Cuts avoid splitting a table row or picture, or a table's header from its
+    first row.
+  - Trailing empty paragraphs never make a page.
+  - modern-screenshot can't evaluate CSS counters (list numbers showed as "."),
+    so the numbers are computed and written in as text.
+  - Shading taller than its line painted over cell borders; cells clip vertically.
+  - The text layer joins a word split across Word runs ("C" + "ost" was "C ost").
+- **Checked (5 December 2026, dev):** 16 pages against Word's 15; 12 start
+  where Word's do. The rest differ because Word splits a table row across pages
+  and we don't, and because line breaks differ slightly.
+
 ## Still open
 
 - Every F-xx in the v0.2 spec is built, except F-27 (Docker and CI), which was
