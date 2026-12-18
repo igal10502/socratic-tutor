@@ -6,6 +6,7 @@ import { assertKind, guardedStore, kindOf } from './store.ts'
 import { withTimeout } from './timeout.ts'
 import {
   PLATFORM_CODES,
+  WEB_FILE_LIMITS,
   type AskInput,
   type AskOptions,
   type CapabilityName,
@@ -18,7 +19,7 @@ import {
 } from './types.ts'
 
 /** assets cap per file (SPEC.md 4.3). */
-export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+export const MAX_UPLOAD_BYTES = WEB_FILE_LIMITS.pdfBytes
 
 /** Field holding the key's kind, so `list(kind)` is one `where` query. Stripped on read. */
 const KIND_FIELD = '_kind'
@@ -91,7 +92,7 @@ export function assetFiles(assets: RawAssets | null, fetchFn: typeof fetch = fet
     upload: (file) => {
       if (!assets) return Promise.reject(unavailable('Uploading'))
       if (file.size > MAX_UPLOAD_BYTES) {
-        const err: PlatformError = { code: 'too_large', message: 'PDFs are limited to 20 MB each here' }
+        const err: PlatformError = { code: 'too_large', message: 'PDFs are limited to 20 MB each on claude.ai' }
         return Promise.reject(err)
       }
       return wrapErrors(assets.upload(file, { type: file.type || 'application/pdf' }))
@@ -147,6 +148,7 @@ export async function createClaudePlatform(runtime: ClaudeRuntime, fetchFn: type
 
   return {
     kind: 'claude',
+    fileLimits: WEB_FILE_LIMITS,
     capabilities,
     ask: (input: AskInput, opts?: AskOptions) => {
       if (!sample) return Promise.reject(unavailable('Claude'))

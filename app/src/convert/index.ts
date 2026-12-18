@@ -7,7 +7,6 @@ import type { FileKind } from './detect.ts'
 import type { PageImage } from './pdfBuilder.ts'
 
 /** The converted PDF must fit the assets cap (SPEC.md 4.3). */
-export const MAX_CONVERTED_BYTES = 20 * 1024 * 1024
 /** Office and text inputs can be larger than their PDF (the PDF is what's stored). */
 export const MAX_INPUT_BYTES = 60 * 1024 * 1024
 const PX_TO_PT = 0.75
@@ -140,10 +139,5 @@ export async function convertToPdf(
   const needsFonts = pages.some((p) => p.runs.length > 0)
   const fonts = needsFonts ? await loadFonts() : { latin: new Uint8Array(), hebrew: new Uint8Array() }
   const pdf = await buildPdf(pages, fonts, file.name.replace(/\.[^.]+$/, ''))
-  if (pdf.byteLength > MAX_CONVERTED_BYTES) {
-    throw new ConvertError(
-      `Converted, it is ${(pdf.byteLength / 1024 / 1024).toFixed(1)} MB, over the 20 MB limit. Split the file, or export a smaller PDF and add that.`,
-    )
-  }
   return { pdf, pageCount: pages.length, visualPages: visual.flatMap((v, i) => (v ? [i + 1] : [])) }
 }
