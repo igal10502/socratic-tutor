@@ -33,6 +33,7 @@ jobs:
         continue-on-error: true
         run: npx vitest run src/convert/pdfBuilder.test.ts src/ingest/extract.test.ts
       - run: npm run test:bridge
+      - run: npm run test:main
       - run: npx vite build
       # Fails on known high/critical vulnerabilities in what ships inside the app.
       - run: npm audit --omit=dev --audit-level=high

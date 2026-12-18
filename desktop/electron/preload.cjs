@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('studydesk', {
     get: (key) => ipcRenderer.invoke('store:get', key),
     put: (key, doc) => ipcRenderer.invoke('store:put', key, doc),
     delete: (key) => ipcRenderer.invoke('store:delete', key),
-    list: (kind) => ipcRenderer.invoke('store:list', kind),
+    list: (kind, prefix) => ipcRenderer.invoke('store:list', kind, prefix),
   },
   files: {
     upload: (bytes, contentType) => ipcRenderer.invoke('files:upload', bytes, contentType),

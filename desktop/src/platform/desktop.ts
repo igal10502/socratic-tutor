@@ -79,7 +79,7 @@ export interface DesktopBridge {
     get(key: string): Promise<StoreDoc | null>
     put(key: string, doc: StoreDoc): Promise<void>
     delete(key: string): Promise<void>
-    list(kind: string): Promise<Array<[string, StoreDoc]>>
+    list(kind: string, prefix?: string): Promise<Array<[string, StoreDoc]>>
   }
   files: {
     upload(bytes: ArrayBuffer, contentType: string): Promise<{ id: string; url: string; sizeBytes: number; contentType: string }>

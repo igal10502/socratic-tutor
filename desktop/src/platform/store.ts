@@ -70,9 +70,11 @@ export function guardedStore(base: Store): Store {
         lastWritten.set(key, 'null')
       })
     },
-    list: async (kind) => {
+    list: async (kind, prefix) => {
       assertKind(kind)
-      const rows = await base.list(kind)
+      const want = prefix && prefix.startsWith(`${kind}_`) ? prefix : undefined
+      // Stores that can't filter by prefix return the whole kind; narrow it here.
+      const rows = (await base.list(kind, want)).filter(([k]) => !want || k.startsWith(want))
       for (const [key, doc] of rows) lastWritten.set(key, JSON.stringify(doc))
       return rows
     },

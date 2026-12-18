@@ -53,8 +53,12 @@ export interface Store {
   get(key: string): Promise<StoreDoc | null>
   put(key: string, doc: StoreDoc): Promise<void>
   delete(key: string): Promise<void>
-  /** Every document whose key starts with `<kind>_`, as [key, doc] pairs sorted by key. */
-  list(kind: string): Promise<Array<[string, StoreDoc]>>
+  /**
+   * Every document whose key starts with `<kind>_`, as [key, doc] pairs sorted by key.
+   * With `prefix` (which must start with `<kind>_`), only keys starting with it; a store
+   * that can do that cheaply reads only those documents.
+   */
+  list(kind: string, prefix?: string): Promise<Array<[string, StoreDoc]>>
 }
 
 export interface StoredFile {

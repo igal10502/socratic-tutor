@@ -11,6 +11,7 @@ const fs = require('node:fs')
 const fsp = require('node:fs/promises')
 const path = require('node:path')
 const crypto = require('node:crypto')
+const { writeAtomic } = require('./store.cjs')
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -79,10 +80,7 @@ class AnswerCache {
   async set(key, value, ttlMs) {
     if (!ttlMs || !value?.text || value.truncated) return
     const rec = { text: value.text, truncated: false, provider: value.provider, expires: Date.now() + ttlMs, at: Date.now() }
-    const f = this.file(key)
-    const tmp = `${f}.${process.pid}.tmp`
-    await fsp.writeFile(tmp, JSON.stringify(rec))
-    await fsp.rename(tmp, f)
+    await writeAtomic(this.file(key), JSON.stringify(rec))
   }
 
   /** Drop expired answers, then the least recently used ones over the size limits. */

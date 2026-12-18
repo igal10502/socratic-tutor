@@ -13,6 +13,7 @@ const { pathToFileURL } = require('node:url')
 const ai = require('./ai.cjs')
 const ipc = require('./ipc.cjs')
 const { AnswerCache } = require('./cache.cjs')
+const { writeAtomic, createStore } = require('./store.cjs')
 const { setupUpdater } = require('./updater.cjs')
 
 const DEV_URL = process.env.STUDYDESK_DEV_URL // set by `npm run app:dev`
@@ -33,6 +34,7 @@ function initPaths() {
   SETTINGS_FILE = path.join(DATA, 'ai-settings.json')
   fs.mkdirSync(STORE_DIR, { recursive: true })
   fs.mkdirSync(FILES_DIR, { recursive: true })
+  store = createStore(STORE_DIR)
   answerCache = new AnswerCache(path.join(DATA, 'ai-cache'))
   setTimeout(() => answerCache.prune(), 5000) // after the window is up
 }
@@ -47,41 +49,16 @@ function readSettings() {
 
 const saveSettings = (s) => writeAtomic(SETTINGS_FILE, JSON.stringify(s, null, 2))
 
-// Store keys contain characters Windows filenames can't hold (':'), so name files by base64url.
-const keyFile = (key) => path.join(STORE_DIR, Buffer.from(key, 'utf8').toString('base64url') + '.json')
-const fileKey = (name) => Buffer.from(name.slice(0, -5), 'base64url').toString('utf8')
 const FILE_ID = /^[a-f0-9]{32}$/
+const SAFE_FILE_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'text/plain'])
 
-async function writeAtomic(file, data) {
-  const tmp = `${file}.${process.pid}.tmp`
-  await fsp.writeFile(tmp, data)
-  await fsp.rename(tmp, file)
-}
+let store
 
 function registerIpc() {
-  ipc.handle('store:get', async (_e, key) => {
-    try {
-      return JSON.parse(await fsp.readFile(keyFile(key), 'utf8'))
-    } catch {
-      return null
-    }
-  })
-  ipc.handle('store:put', (_e, key, doc) => writeAtomic(keyFile(key), JSON.stringify(doc)))
-  ipc.handle('store:delete', (_e, key) => fsp.rm(keyFile(key), { force: true }))
-  ipc.handle('store:list', async (_e, kind) => {
-    const rows = []
-    for (const name of await fsp.readdir(STORE_DIR)) {
-      if (!name.endsWith('.json')) continue
-      const key = fileKey(name)
-      if (!key.startsWith(`${kind}_`)) continue
-      try {
-        rows.push([key, JSON.parse(await fsp.readFile(path.join(STORE_DIR, name), 'utf8'))])
-      } catch {
-        // skip a half-written file
-      }
-    }
-    return rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
-  })
+  ipc.handle('store:get', (_e, key) => store.get(key))
+  ipc.handle('store:put', (_e, key, doc) => store.put(key, doc))
+  ipc.handle('store:delete', (_e, key) => store.delete(key))
+  ipc.handle('store:list', (_e, kind, prefix) => store.list(kind, prefix))
 
   ipc.handle('files:upload', async (_e, bytes, contentType) => {
     const id = crypto.randomUUID().replace(/-/g, '')
@@ -238,9 +215,13 @@ function serveApp() {
     if (url.host === 'files') {
       const id = url.pathname.slice(1)
       if (!FILE_ID.test(id)) return new Response('not found', { status: 404 })
-      const type = await fsp.readFile(path.join(FILES_DIR, `${id}.type`), 'utf8').catch(() => 'application/pdf')
+      const stored = await fsp.readFile(path.join(FILES_DIR, `${id}.type`), 'utf8').catch(() => 'application/pdf')
+      // Only document types are served, never HTML or script, and the browser mustn't guess.
+      const type = SAFE_FILE_TYPES.has(stored.trim()) ? stored.trim() : 'application/octet-stream'
       const body = await fsp.readFile(path.join(FILES_DIR, id)).catch(() => null)
-      return body ? new Response(body, { headers: { 'content-type': type } }) : new Response('not found', { status: 404 })
+      return body
+        ? new Response(body, { headers: { 'content-type': type, 'x-content-type-options': 'nosniff' } })
+        : new Response('not found', { status: 404 })
     }
     // app://studydesk/<path> -> dist/<path>, never outside dist.
     const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html'
@@ -280,6 +261,14 @@ function createWindow() {
       if (/^https:\/\//.test(url)) shell.openExternal(url)
     }
   })
+  // If the page crashes or is killed (e.g. out of memory), load it again instead of
+  // leaving a blank window. Data is saved as you go, so nothing is lost.
+  let crashes = 0
+  win.webContents.on('render-process-gone', (_e, details) => {
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return
+    crashes++
+    if (crashes <= 3) setTimeout(() => !win.isDestroyed() && win.reload(), 500)
+  })
   win.loadURL(DEV_URL || 'app://studydesk/index.html')
 }
 
@@ -316,7 +305,9 @@ app.on('web-contents-created', (_e, contents) => {
 })
 
 // One copy of the app at a time (two would fight over the same data files).
-if (!app.requestSingleInstanceLock()) app.quit()
+// A second copy hands over to the first and exits before doing anything else.
+const firstInstance = app.requestSingleInstanceLock()
+if (!firstInstance) app.exit(0)
 app.on('second-instance', () => {
   const w = BrowserWindow.getAllWindows()[0]
   if (w) {
@@ -326,6 +317,7 @@ app.on('second-instance', () => {
 })
 
 app.whenReady().then(() => {
+  if (!firstInstance) return
   initPaths()
   lockDownSession()
   ai.cleanTemp()

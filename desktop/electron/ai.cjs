@@ -236,6 +236,9 @@ function classify(text, fallback) {
   if (/rate.?limit|429|overloaded|too many requests/.test(t)) return { code: 'rate_limited' }
   if (/not logged in|log ?in|login|sign ?in|authenticat|unauthori[sz]ed|401|oauth|credentials/.test(t)) return { code: 'session_expired' }
   if (/prompt is too long|too large|context length/.test(t)) return { code: 'prompt_too_large' }
+  if (/enotfound|eai_again|econnrefused|econnreset|etimedout|getaddrinfo|network (is )?unreachable|fetch failed|unable to connect|connection (error|refused|reset)|no internet|offline/.test(t)) {
+    return { code: 'network' }
+  }
   return { code: fallback }
 }
 
@@ -409,7 +412,9 @@ const runners = {
       // read-only sandbox: no file writes and no network for anything Codex runs.
       if (job.cfg.model) args.push('--model', job.cfg.model)
       // "Fast" answers: think less (Codex reasoning effort: minimal/low/medium/high).
-      if (job.effort) args.push('-c', `model_reasoning_effort="${job.effort === 'high' ? 'high' : job.effort === 'medium' ? 'medium' : 'low'}"`)
+      // Unquoted: Codex reads a value that isn't valid TOML as a plain string, and a value
+      // without quotes survives the Windows codex.cmd shim unchanged.
+      if (job.effort) args.push('-c', `model_reasoning_effort=${job.effort === 'high' ? 'high' : job.effort === 'medium' ? 'medium' : 'low'}`)
       for (const p of imgs) args.push('--image', p)
       args.push('-') // prompt from stdin
       const r = await collect(exe, args, { cwd: dir, stdin: prompt, signal: job.signal })

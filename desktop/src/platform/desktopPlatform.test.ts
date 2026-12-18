@@ -19,6 +19,7 @@ describe('parseJsonReply', () => {
 })
 
 let lastTask: string | undefined
+let lastListPrefix: string | undefined
 let lastOpts: Record<string, unknown> | undefined
 
 function bridge(found: boolean): DesktopBridge {
@@ -29,7 +30,10 @@ function bridge(found: boolean): DesktopBridge {
       get: async (k) => mem.get(k) ?? null,
       put: async (k, d) => void mem.set(k, d),
       delete: async (k) => void mem.delete(k),
-      list: async (kind) => [...mem].filter(([k]) => k.startsWith(`${kind}_`)).sort(),
+      list: async (kind, prefix) => {
+        lastListPrefix = prefix
+        return [...mem].filter(([k]) => k.startsWith(prefix ?? `${kind}_`)).sort()
+      },
     },
     files: { upload: vi.fn(), load: vi.fn(), delete: vi.fn() },
     ai: {
@@ -82,6 +86,12 @@ describe('desktop platform', () => {
     expect(lastOpts).toMatchObject({ cache: { gcTime: 1000 }, effort: 'low' })
     await p.store.put('course_a', { n: 1 })
     expect(await p.store.list('course')).toEqual([['course_a', { n: 1 }]])
+    await p.store.put('page_d1_1', { n: 1 })
+    await p.store.put('page_d2_1', { n: 2 })
+    expect(await p.store.list('page', 'page_d2_')).toEqual([['page_d2_1', { n: 2 }]])
+    expect(lastListPrefix).toBe('page_d2_')
+    // a prefix of another kind is ignored, never widened
+    expect((await p.store.list('page', 'course_')).map(([k]) => k)).toEqual(['page_d1_1', 'page_d2_1'])
     expect(await p.visuals?.host('<html></html>')).toBe('app://visual/abc')
   })
   it('turns the tutor off with a reason when no AI is set up', async () => {

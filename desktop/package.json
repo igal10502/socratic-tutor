@@ -1,7 +1,7 @@
 {
   "name": "studydesk",
   "private": true,
-  "version": "1.0.6",
+  "version": "1.0.7",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,8 @@
     "lint": "oxlint && tsc -b",
     "test": "vitest run",
     "test:bridge": "node scripts/test-bridge.mjs",
-    "release": "npm run build && electron-builder --win --publish always"
+    "release": "npm run build && electron-builder --win --publish always",
+    "test:main": "node scripts/test-main.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

@@ -37,6 +37,7 @@ jobs:
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} but package.json says $v"; exit 1; }
       - run: npx vitest run --exclude src/convert/pdfBuilder.test.ts --exclude src/ingest/extract.test.ts
       - run: npm run test:bridge
+      - run: npm run test:main
       # electron-builder uploads files in parallel; if no release exists yet, each upload
       # may create its own (that made two "v1.0.6" releases). So: create ONE draft first,
       # let electron-builder upload everything into it, then publish it.
