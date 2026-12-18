@@ -41,6 +41,8 @@ export interface ProviderConfig {
   args?: string[]
   models?: Record<ModelTier, string>
   extraArgs?: string[]
+  /** Gemini only: run agy with --sandbox and no slash commands (default on). */
+  safeMode?: boolean
 }
 
 export interface DesktopSettings {

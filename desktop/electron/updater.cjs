@@ -4,7 +4,8 @@
 // and not in the portable .exe.
 'use strict'
 
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow } = require('electron')
+const ipc = require('./ipc.cjs')
 
 let autoUpdater = null
 let state = { phase: 'idle', version: null, percent: 0, error: null, notes: null, checkedAt: null }
@@ -52,7 +53,7 @@ function setupUpdater() {
     autoUpdater.on('error', (e) => set({ phase: 'error', error: friendly(e) }))
   }
 
-  ipcMain.handle('update:state', () => ({
+  ipc.handle('update:state', () => ({
     ...state,
     current: app.getVersion(),
     supported: !!autoUpdater,
@@ -62,7 +63,7 @@ function setupUpdater() {
         ? 'Updates work in the installed app (not when started with npm run app).'
         : 'The portable .exe can’t update itself. Install StudyDesk with the Setup .exe to get updates.',
   }))
-  ipcMain.handle('update:check', async () => {
+  ipc.handle('update:check', async () => {
     if (!autoUpdater) return state
     try {
       await autoUpdater.checkForUpdates()
@@ -71,7 +72,7 @@ function setupUpdater() {
     }
     return state
   })
-  ipcMain.handle('update:download', async () => {
+  ipc.handle('update:download', async () => {
     if (!autoUpdater || state.phase !== 'available') return state
     set({ phase: 'downloading', percent: 0 })
     try {
@@ -81,7 +82,7 @@ function setupUpdater() {
     }
     return state
   })
-  ipcMain.handle('update:install', () => {
+  ipc.handle('update:install', () => {
     if (!autoUpdater || state.phase !== 'ready') return false
     // Closes StudyDesk, runs the installer quietly, and opens the new version.
     setImmediate(() => autoUpdater.quitAndInstall(true, true))

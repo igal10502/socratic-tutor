@@ -72,6 +72,7 @@ function ProviderCard({
   const [model, setModel] = useState(cfg.model ?? '')
   const [args, setArgs] = useState(JSON.stringify(cfg.args ?? []))
   const [url, setUrl] = useState(cfg.url ?? '')
+  const [safeMode, setSafeMode] = useState(cfg.safeMode !== false)
   const jobRef = useRef<string | null>(null)
 
   const setup = async (step: 'install' | 'login') => {
@@ -127,6 +128,7 @@ function ProviderCard({
         const a = JSON.parse(args)
         if (!Array.isArray(a) || !a.every((x) => typeof x === 'string')) throw new Error()
         patch.args = a
+        patch.safeMode = safeMode
       } catch {
         setMsg({ ok: false, text: 'Arguments must be a JSON list, like ["-p", "{prompt}"].' })
         return
@@ -233,6 +235,15 @@ function ProviderCard({
             <label className="flex items-center gap-2">
               <span className="w-20 shrink-0">Arguments</span>
               <input className={`${input} flex-1 font-mono`} value={args} onChange={(e) => setArgs(e.target.value)} />
+            </label>
+          )}
+          {info.id === 'gemini' && (
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-0.5" checked={safeMode} onChange={(e) => setSafeMode(e.target.checked)} />
+              <span>
+                Safe mode: run in Antigravity’s sandbox with no slash commands (recommended). Turn off only if your agy
+                version fails with it.
+              </span>
             </label>
           )}
           {info.id === 'ollama' && (

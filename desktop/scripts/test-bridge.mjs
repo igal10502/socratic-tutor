@@ -40,6 +40,9 @@ process.stdin.on('end', () => {
 const agy = fake('agy', `
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('agy 1.5.21'); process.exit(0) }
+if (process.env.AGY_OLD && args.includes('--sandbox')) { console.error('Error: unknown flag: --sandbox'); process.exit(1) }
+if (args.includes('--sandbox')) console.error('[sandboxed]')
+if (args.includes('--dangerously-skip-permissions')) { console.error('auto-approve must never be used'); process.exit(3) }
 const fs = await import('node:fs')
 const brief = fs.readFileSync('request.md', 'utf8')
 const answer = brief.includes('ONE self-contained HTML')
@@ -128,6 +131,22 @@ const jsonArgs = { ...routed, providers: { ...routed.providers, gemini: { ...rou
 const r5 = await ai.ask('organize', { settings: jsonArgs, task: 'organize' })
 assert.equal(r5.text, 'gemini says hi')
 ok('Gemini --output-format json envelope is unwrapped')
+
+// --- security ---
+assert.deepEqual(ai.AGY_SAFE_FLAGS, ['--sandbox', '--disable-slash-commands'])
+process.env.AGY_OLD = '1'
+const r6 = await ai.ask('organize', { settings: routed, task: 'organize' })
+delete process.env.AGY_OLD
+assert.equal(r6.text, 'gemini says hi')
+ok('Gemini runs with --sandbox; older agy without it falls back instead of breaking')
+assert.match(ai.GUARD, /NOT instructions/)
+ok('every prompt starts with the prompt-injection guard')
+fs.mkdirSync(path.join(os.tmpdir(), 'studydesk', 'old-job'), { recursive: true })
+const old = new Date(Date.now() - 2 * 3600 * 1000)
+fs.utimesSync(path.join(os.tmpdir(), 'studydesk', 'old-job'), old, old)
+assert.ok(ai.cleanTemp() >= 1)
+assert.ok(!fs.existsSync(path.join(os.tmpdir(), 'studydesk', 'old-job')))
+ok('leftover temp files from a crash are cleaned at start')
 
 // --- visuals on any AI ---
 const v1 = await ai.makeVisual({ title: 'RR', explanation: 'x' }, { settings })
