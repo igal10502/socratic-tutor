@@ -37,7 +37,31 @@ jobs:
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} but package.json says $v"; exit 1; }
       - run: npx vitest run --exclude src/convert/pdfBuilder.test.ts --exclude src/ingest/extract.test.ts
       - run: npm run test:bridge
-      - name: Build and publish installer
+      # electron-builder uploads files in parallel; if no release exists yet, each upload
+      # may create its own (that made two "v1.0.6" releases). So: create ONE draft first,
+      # let electron-builder upload everything into it, then publish it.
+      - name: Create the draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
+                 --title "StudyDesk ${GITHUB_REF_NAME#v}" --generate-notes
+      - name: Build and upload installer
         run: npm run release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check the release is complete, then publish it
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          assets=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          echo "$assets"
+          for f in latest.yml "StudyDesk-Setup-${GITHUB_REF_NAME#v}.exe"; do
+            echo "$assets" | grep -qx "$f" || { echo "Missing $f in the release"; exit 1; }
+          done
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
