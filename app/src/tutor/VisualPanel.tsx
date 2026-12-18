@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { button, input, primaryButton } from '../components/Layout.tsx'
 import { useApp } from '../lib/appContext.ts'
+import { useModal } from '../lib/useModal.ts'
 import { describeError, toPlatformError } from '../platform/errors.ts'
 
 function hash(s: string): string {
@@ -34,6 +35,9 @@ export function VisualPanel({ title, explanation }: Props) {
   const [state, setState] = useState<State>({ s: 'idle' })
   const [focus, setFocus] = useState('')
   const [big, setBig] = useState(false)
+  const bigRef = useRef<HTMLDivElement>(null)
+  const showBig = big && state.s === 'done'
+  useModal(bigRef, showBig, () => setBig(false))
   const ctl = useRef<AbortController | null>(null)
 
   // A visual made earlier for this same explanation comes back without a new call.
@@ -156,15 +160,17 @@ export function VisualPanel({ title, explanation }: Props) {
         </div>
       )}
 
-      {big && state.s === 'done' && (
+      {showBig && (
         <div
+          ref={bigRef}
           className="fixed inset-0 z-50 flex flex-col bg-black/85 p-4"
           role="dialog"
-          aria-label="Animated visual, full screen"
-          onKeyDown={(e) => e.key === 'Escape' && setBig(false)}
+          aria-modal="true"
+          aria-labelledby={title ? 'visual-big-title' : undefined}
+          aria-label={title ? undefined : 'Animated visual, full screen'}
         >
           <div className="mb-2 flex items-center justify-between text-slate-100">
-            <span className="text-sm font-semibold" dir="auto">
+            <span id="visual-big-title" className="text-sm font-semibold" dir="auto">
               {title}
             </span>
             <button type="button" className={button} onClick={() => setBig(false)} autoFocus>

@@ -2,13 +2,15 @@
 //  - Your AIs: install / sign in / test each AI in one click (a PowerShell window does the setup).
 //  - Who does what: pick which AI handles each task (explanations, quizzes, visuals, ...).
 // No API keys anywhere: every AI runs on the account you sign in to on this PC.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { DesktopBridge, DesktopStatus, ProviderConfig, ProviderId, ProviderInfo, ProviderStatus, UpdateState } from '../platform/desktop.ts'
 import type { TaskName } from '../platform/types.ts'
 import { useApp } from '../lib/appContext.ts'
+import { useModal } from '../lib/useModal.ts'
 import { button, input, primaryButton } from './Layout.tsx'
 
 type Tab = 'ais' | 'tasks' | 'updates'
+const TABS: Tab[] = ['ais', 'tasks', 'updates']
 
 const PRESETS: Array<{ label: string; hint: string; routes: Record<TaskName, ProviderId> }> = [
   {
@@ -367,6 +369,23 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
   const { platform } = useApp()
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<Tab>('ais')
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useModal(dialogRef, open, () => setOpen(false))
+  // Left/Right/Home/End move between the tabs (the usual tab-list keys).
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const order = TABS
+    const i = order.indexOf(tab)
+    const next =
+      e.key === 'ArrowRight' ? order[(i + 1) % order.length]
+      : e.key === 'ArrowLeft' ? order[(i + order.length - 1) % order.length]
+      : e.key === 'Home' ? order[0]
+      : e.key === 'End' ? order[order.length - 1]
+      : null
+    if (!next) return
+    e.preventDefault()
+    setTab(next)
+    document.getElementById(`ai-tab-${next}`)?.focus()
+  }
   const [st, setSt] = useState<DesktopStatus | null>(null)
   const pollUntil = useRef(0)
   const [upd, mergeUpd] = useUpdates(bridge)
@@ -438,16 +457,18 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setOpen(false)}>
           <div
+            ref={dialogRef}
             role="dialog"
-            aria-label="AI and tasks"
+            aria-modal="true"
+            aria-labelledby="ai-settings-title"
+            aria-describedby="ai-settings-desc"
             className="flex max-h-[90vh] w-[860px] max-w-full flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-950 text-sm text-slate-100 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
           >
             <div className="flex items-center gap-3 border-b border-slate-800 px-5 py-4">
               <div className="min-w-0 flex-1">
-                <h2 className="text-lg font-semibold">AI &amp; tasks</h2>
-                <p className="text-xs text-slate-400">No API keys: each AI runs on the account you sign in to on this PC.</p>
+                <h2 id="ai-settings-title" className="text-lg font-semibold">AI &amp; tasks</h2>
+                <p id="ai-settings-desc" className="text-xs text-slate-400">No API keys: each AI runs on the account you sign in to on this PC.</p>
               </div>
               <button type="button" className={button} onClick={() => void refresh(true)}>
                 Check again
@@ -457,7 +478,7 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
               </button>
             </div>
 
-            <div className="flex gap-1 border-b border-slate-800 px-5" role="tablist">
+            <div className="flex gap-1 border-b border-slate-800 px-5" role="tablist" aria-label="Sections" onKeyDown={onTabKey}>
               {(
                 [
                   ['ais', 'Your AIs'],
@@ -469,7 +490,10 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
                   key={id}
                   type="button"
                   role="tab"
+                  id={`ai-tab-${id}`}
                   aria-selected={tab === id}
+                  aria-controls="ai-tab-panel"
+                  tabIndex={tab === id ? 0 : -1}
                   onClick={() => setTab(id)}
                   className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === id ? 'border-indigo-400 text-slate-50' : 'border-transparent text-slate-400 hover:text-slate-200'}`}
                 >
@@ -478,7 +502,7 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
               ))}
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto p-5">
+            <div id="ai-tab-panel" role="tabpanel" aria-labelledby={`ai-tab-${tab}`} className="min-h-0 flex-1 overflow-y-auto p-5">
               {needsReload && (
                 <div className="mb-4 flex items-center gap-3 rounded-lg bg-emerald-500/10 p-3 text-emerald-200">
                   <span className="flex-1">An AI is connected. Reload StudyDesk to turn the tutor on.</span>
