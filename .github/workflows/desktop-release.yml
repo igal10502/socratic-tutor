@@ -1,12 +1,10 @@
-# Builds the Windows installer and publishes it as a GitHub Release, which is where the
-# app's "Check for updates" looks. Run it by pushing a tag like desktop-v1.1.0
-# (the version must match desktop/package.json), or from the Actions tab.
+# Builds the Windows installer and publishes it as a GitHub Release in this repo, which
+# is where the app's "Check for updates" looks (the repo must be public).
 #
-# One-time setup:
-#   1. Create a PUBLIC repo named "studydesk-releases" (empty is fine). The app downloads
-#      updates from it without any key; your code stays private here.
-#   2. Create a fine-grained token with "Contents: Read and write" on studydesk-releases,
-#      and add it to this repo as the secret RELEASES_TOKEN (Settings > Secrets > Actions).
+# To release: bump "version" in desktop/package.json, merge, then push a matching tag:
+#   git tag desktop-v1.0.6
+#   git push origin desktop-v1.0.6
+# or run this workflow from the Actions tab and type the version.
 name: Desktop release
 
 on:
@@ -15,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # create the release and upload the installer
 
 jobs:
   windows:
@@ -31,9 +29,15 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
+      - name: Tag matches desktop/package.json
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "desktop-v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} but package.json says $v"; exit 1; }
       - run: npx vitest run --exclude src/convert/pdfBuilder.test.ts --exclude src/ingest/extract.test.ts
       - run: npm run test:bridge
       - name: Build and publish installer
         run: npm run release
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

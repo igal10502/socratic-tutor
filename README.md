@@ -23,7 +23,7 @@ Both editions share the same app code and the same tutor prompt, [`prompts/socra
 - **Hardened**: sandboxed renderer, locked-down AI tools, isolated visuals, Electron fuses
   ([SECURITY.md](SECURITY.md)).
 
-**Get it:** [latest release](https://github.com/igal10502/studydesk-releases/releases/latest) ·
+**Get it:** [latest release](https://github.com/igal10502/socratic-tutor/releases/latest) ·
 **Build it / how it works:** [desktop/README.md](desktop/README.md)
 
 ## Web edition

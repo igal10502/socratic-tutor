@@ -22,14 +22,14 @@ describes what it protects, how, and what's left to you.
 | **Path traversal** in stored data | File IDs must be 32 hex characters, store keys become base64url filenames, and `app://` paths are confined to `dist/`. |
 | **Tampering with the installed app**, or using it as a Node.js runner | Electron fuses: `RunAsNode` off, `NODE_OPTIONS` and `--inspect` off, ASAR integrity validation on, only load the app from the ASAR, cookie encryption on, no extra `file://` privileges. |
 | **Browser permissions** (camera, mic, location, notifications, USB…) | All denied. Only writing to the clipboard (the Copy button) is allowed. Downloads, `<webview>` and new windows are blocked, and links open in your normal browser (https only). |
-| **Malicious update** | Updates come over HTTPS from GitHub Releases and are checked against the release's SHA-512. Nothing downloads until you click. The release token only has access to the public releases repo. |
+| **Malicious update** | Updates come over HTTPS from GitHub Releases and are checked against the release's SHA-512. Nothing downloads until you click. Releases are built by GitHub Actions from tagged commits, using the workflow's own short-lived token (no stored secret). |
 | **Leftover sensitive temp files** | Page images and prompts go into per-request folders in `%TEMP%\studydesk`, deleted after each request. Anything left by a crash is removed at the next start. |
 | **Vulnerable dependencies** | Dependabot opens weekly updates, and CI runs `npm audit` on what ships in the app. Only `electron-updater` ships as a runtime dependency; the UI is bundled at build time. |
 
 ## What's up to you
 
-- **Protect your GitHub account with 2FA.** Whoever controls the releases repo controls updates.
-- **Keep the `RELEASES_TOKEN` fine-grained**, limited to `studydesk-releases`, with *Contents* write access only.
+- **Protect your GitHub account with 2FA.** Whoever controls this repo controls updates.
+- **Protect release tags**: in Settings → Rules, add a tag ruleset for `desktop-v*` so only you can create release tags.
 - **Turn on BitLocker** if the PC is a laptop or shared. Study data is stored unencrypted, like most desktop apps.
 - **Code signing (optional).** The installer isn't signed, so Windows shows *"Windows protected your PC"*. A certificate would remove that warning and let Windows check the publisher.
 - Only install AI tools from their official sources; the Install buttons use them.
