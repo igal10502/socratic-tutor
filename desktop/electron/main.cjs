@@ -12,6 +12,7 @@ const crypto = require('node:crypto')
 const { pathToFileURL } = require('node:url')
 const ai = require('./ai.cjs')
 const ipc = require('./ipc.cjs')
+const { AnswerCache } = require('./cache.cjs')
 const { setupUpdater } = require('./updater.cjs')
 
 const DEV_URL = process.env.STUDYDESK_DEV_URL // set by `npm run app:dev`
@@ -23,7 +24,7 @@ protocol.registerSchemesAsPrivileged([
 
 // ---------- local data ----------
 
-let DATA, STORE_DIR, FILES_DIR, SETTINGS_FILE
+let DATA, STORE_DIR, FILES_DIR, SETTINGS_FILE, answerCache
 
 function initPaths() {
   DATA = app.getPath('userData')
@@ -32,6 +33,8 @@ function initPaths() {
   SETTINGS_FILE = path.join(DATA, 'ai-settings.json')
   fs.mkdirSync(STORE_DIR, { recursive: true })
   fs.mkdirSync(FILES_DIR, { recursive: true })
+  answerCache = new AnswerCache(path.join(DATA, 'ai-cache'))
+  setTimeout(() => answerCache.prune(), 5000) // after the window is up
 }
 
 function readSettings() {
@@ -110,6 +113,9 @@ function registerIpc() {
         tier: opts?.tier,
         json: opts?.json,
         images: opts?.images,
+        effort: opts?.effort,
+        cache: opts?.cache,
+        cacheStore: answerCache,
         settings: readSettings(),
         signal: ctl.signal,
         onText: (text) => send(e.sender, id, { type: 'text', text }),
@@ -138,9 +144,20 @@ function registerIpc() {
   ipc.handle('visual:host', (_e, html) => hostVisual(html))
   ipc.on('ai:cancel', (_e, id) => jobs.get(id)?.abort())
 
-  ipc.handle('ai:status', async () => {
+  // Checking 4 AIs starts 4 programs; reuse the answer for 30 s unless asked to check again.
+  let statusMemo = null
+  ipc.handle('ai:status', async (_e, force) => {
     const settings = readSettings()
-    return { ...ai.catalog(), status: await ai.status(settings), settings }
+    const key = JSON.stringify(settings)
+    if (!force && statusMemo && statusMemo.key === key && Date.now() - statusMemo.at < 30_000) return statusMemo.value
+    const value = { ...ai.catalog(), status: await ai.status(settings), settings, cache: answerCache.stats() }
+    statusMemo = { key, at: Date.now(), value }
+    return value
+  })
+  ipc.handle('ai:clearCache', () => {
+    answerCache.clear()
+    statusMemo = null
+    return answerCache.stats()
   })
   // patch: { providers?: {id: partial cfg}, routes?: {task: providerId} }
   ipc.handle('ai:settings', async (_e, patch) => {
@@ -153,6 +170,7 @@ function registerIpc() {
     }
     const next = ai.normalizeSettings(s)
     await saveSettings(next)
+    statusMemo = null
     return next
   })
   // Easy connect: opens a PowerShell window that installs or signs in to one AI.
@@ -275,6 +293,9 @@ function lockDownSession() {
   ses.setPermissionRequestHandler((_wc, permission, callback) => callback(ALLOWED_PERMISSIONS.has(permission)))
   ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission))
   ses.setDevicePermissionHandler(() => false)
+  // No spell-check: Electron would otherwise download dictionaries from Google at start.
+  ses.setSpellCheckerEnabled(false)
+  ses.setSpellCheckerLanguages([])
   // Nothing in the app downloads files through the window.
   ses.on('will-download', (e) => e.preventDefault())
 }

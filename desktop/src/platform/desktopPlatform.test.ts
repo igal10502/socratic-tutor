@@ -19,6 +19,7 @@ describe('parseJsonReply', () => {
 })
 
 let lastTask: string | undefined
+let lastOpts: Record<string, unknown> | undefined
 
 function bridge(found: boolean): DesktopBridge {
   const mem = new Map<string, Record<string, unknown>>()
@@ -34,6 +35,7 @@ function bridge(found: boolean): DesktopBridge {
     ai: {
       ask: async (_id, _input, opts, onEvent) => {
         lastTask = opts.task
+        lastOpts = opts
         onEvent?.({ type: 'text', text: 'Hel' })
         onEvent?.({ type: 'text', text: 'Hello' })
         return { text: opts.json ? '{"x":2}' : 'Hello', truncated: false }
@@ -57,6 +59,7 @@ function bridge(found: boolean): DesktopBridge {
         },
       }),
       setup: vi.fn(),
+      clearCache: vi.fn(),
       test: vi.fn(),
       saveSettings: vi.fn(),
     },
@@ -75,6 +78,8 @@ describe('desktop platform', () => {
     expect(seen).toEqual(['Hel', 'Hello'])
     expect(await p.askJson('j', { task: 'check' })).toEqual({ x: 2 })
     expect(lastTask).toBe('check')
+    await p.ask('again', { cache: { gcTime: 1000 }, effort: 'low', task: 'explain' })
+    expect(lastOpts).toMatchObject({ cache: { gcTime: 1000 }, effort: 'low' })
     await p.store.put('course_a', { n: 1 })
     expect(await p.store.list('course')).toEqual([['course_a', { n: 1 }]])
     expect(await p.visuals?.host('<html></html>')).toBe('app://visual/abc')

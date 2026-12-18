@@ -367,9 +367,9 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
   const [upd, mergeUpd] = useUpdates(bridge)
   const updateWaiting = upd?.phase === 'available' || upd?.phase === 'ready'
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
     try {
-      setSt(await bridge.ai.status())
+      setSt(await bridge.ai.status(force))
     } catch {
       // keep the last status
     }
@@ -383,14 +383,14 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
   useEffect(() => {
     if (!open) return
     const t = setInterval(() => {
-      if (Date.now() < pollUntil.current) void refresh()
+      if (Date.now() < pollUntil.current) void refresh(true)
     }, 5000)
     return () => clearInterval(t)
   }, [open, refresh])
 
   const onChanged = (o?: { poll?: boolean }) => {
     if (o?.poll) pollUntil.current = Date.now() + 5 * 60 * 1000
-    void refresh()
+    void refresh(true)
   }
 
   const setRoute = async (task: TaskName, id: ProviderId) => {
@@ -444,7 +444,7 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
                 <h2 className="text-lg font-semibold">AI &amp; tasks</h2>
                 <p className="text-xs text-slate-400">No API keys: each AI runs on the account you sign in to on this PC.</p>
               </div>
-              <button type="button" className={button} onClick={() => void refresh()}>
+              <button type="button" className={button} onClick={() => void refresh(true)}>
                 Check again
               </button>
               <button type="button" className={button} onClick={() => setOpen(false)} autoFocus>
@@ -569,7 +569,22 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
             </div>
 
             <div className="flex items-center gap-2 border-t border-slate-800 px-5 py-3 text-xs text-slate-400">
-              <span className="flex-1">Your courses and files stay on this PC.</span>
+              <span className="flex-1">
+                Your courses and files stay on this PC.
+                {st?.cache && st.cache.entries > 0 && (
+                  <>
+                    {' '}
+                    Saved answers: {st.cache.entries} ({(st.cache.bytes / 1024 / 1024).toFixed(1)} MB), reused instantly.{' '}
+                    <button
+                      type="button"
+                      className="text-indigo-300 hover:underline"
+                      onClick={() => void bridge.ai.clearCache().then(() => refresh(true))}
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
+              </span>
               <button type="button" className={button} onClick={() => void bridge.openDataFolder()}>
                 Open data folder
               </button>

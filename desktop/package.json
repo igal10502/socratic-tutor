@@ -1,7 +1,7 @@
 {
   "name": "studydesk",
   "private": true,
-  "version": "1.0.3",
+  "version": "1.0.4",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -111,7 +111,12 @@
       "onlyLoadAppFromAsar": true,
       "loadBrowserProcessSpecificV8Snapshot": false,
       "grantFileProtocolExtraPrivileges": false
-    }
+    },
+    "electronLanguages": [
+      "en-US",
+      "he"
+    ],
+    "compression": "maximum"
   },
   "author": "igal10502",
   "overrides": {

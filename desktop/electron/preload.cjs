@@ -36,7 +36,8 @@ contextBridge.exposeInMainWorld('studydesk', {
     /** Returns an app://visual/ URL to show the HTML in a sandboxed iframe. */
     host: (html) => ipcRenderer.invoke('visual:host', html),
     cancel: (id) => ipcRenderer.send('ai:cancel', id),
-    status: () => ipcRenderer.invoke('ai:status'),
+    status: (force) => ipcRenderer.invoke('ai:status', !!force),
+    clearCache: () => ipcRenderer.invoke('ai:clearCache'),
     saveSettings: (patch) => ipcRenderer.invoke('ai:settings', patch),
     setup: (providerId, step) => ipcRenderer.invoke('ai:setup', providerId, step),
     test: (id, providerId, onEvent) => job('ai:test', id, [providerId], onEvent),

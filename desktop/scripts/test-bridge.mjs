@@ -22,11 +22,14 @@ function fake(name, js) {
 }
 
 const claude = fake('claude', `
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
 let input = ''
 process.stdin.on('data', d => input += d)
 process.stdin.on('end', () => {
   const args = process.argv.slice(2)
   if (args.includes('--version')) { console.log('9.9.9 (Claude Code)'); return }
+  if (process.env.SD_COUNT) require('node:fs').appendFileSync(process.env.SD_COUNT, 'x')
   if (input.includes('FAIL_LOGIN')) { console.log(JSON.stringify({type:'result',subtype:'error',is_error:true,result:'Not logged in · Please run /login'})); process.exit(1) }
   const model = args[args.indexOf('--model') + 1]
   const imgs = (input.match(/page-\\d\\.png/g) || []).length
@@ -47,7 +50,7 @@ const fs = await import('node:fs')
 const brief = fs.readFileSync('request.md', 'utf8')
 const answer = brief.includes('ONE self-contained HTML')
   ? 'Sure! Here it is:\\n\`\`\`html\\n<!doctype html><html><head></head><body><svg></svg></body></html>\\n\`\`\`'
-  : 'gemini says hi'
+  : 'gemini says hi' + (args.includes('--effort') ? ' (effort ' + args[args.indexOf('--effort') + 1] + ')' : '')
 if (args.includes('json')) console.log(JSON.stringify({ conversation_id: 'x', status: 'ok', response: answer }))
 else console.log(answer)`)
 
@@ -63,7 +66,8 @@ process.stdin.on('end', () => {
   const imgs = args.filter((a, i) => args[i - 1] === '--image').length
   console.error('[progress noise on stderr]')
   console.log('noise on stdout')
-  fs.writeFileSync(out, (input.includes('ONLY the JSON') ? '{"by":"codex"}' : 'codex answer, images=' + imgs) + '\\n')
+  const eff = args.find((a) => a.startsWith('model_reasoning_effort='))
+  fs.writeFileSync(out, (input.includes('ONLY the JSON') ? '{"by":"codex"}' : 'codex answer, images=' + imgs + (eff ? ', ' + eff : '')) + '\\n')
 })`)
 
 // Fake Ollama server
@@ -197,6 +201,59 @@ const cat = ai.catalog()
 assert.deepEqual(cat.tasks.map((t) => t.id), ['explain', 'chat', 'check', 'organize', 'read', 'visuals'])
 assert.deepEqual(cat.providers.map((p) => p.id), ['claude', 'gemini', 'codex', 'ollama'])
 ok('catalog')
+
+// --- performance: answer cache + effort ---
+const { AnswerCache } = require('../electron/cache.cjs')
+const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-cache-'))
+const store = new AnswerCache(cacheDir)
+const counter = path.join(cacheDir, 'calls.txt')
+process.env.SD_COUNT = counter
+const calls = () => (fs.existsSync(counter) ? fs.readFileSync(counter, 'utf8').length : 0)
+const cOpts = { settings, task: 'explain', images: img, cacheStore: store, cache: true }
+const a1 = await ai.ask('Explain page 3.', cOpts)
+const streamed = []
+const a2 = await ai.ask('Explain page 3.', { ...cOpts, onText: (t) => streamed.push(t) })
+assert.equal(a2.text, a1.text)
+assert.equal(a2.cached, true)
+assert.deepEqual(streamed, [a1.text])
+assert.equal(calls(), 1)
+ok('repeat request answered from the cache (no AI call)')
+await ai.ask('Explain page 3.', { ...cOpts, cache: { refresh: true } })
+assert.equal(calls(), 2)
+await ai.ask('Explain page 3.', { ...cOpts, cache: false })
+assert.equal(calls(), 3)
+ok('Regenerate (refresh / cache off) always asks again')
+const a3 = await ai.ask('Explain page 3.', cOpts)
+assert.equal(a3.cached, true)
+assert.equal(calls(), 3)
+ok('the regenerated answer replaces the saved one')
+await ai.ask('Explain page 3.', { ...cOpts, images: [{ bytes: new Uint8Array([9]), ext: '.png' }] })
+await ai.ask('Explain page 3.', { ...cOpts, tier: 'complex' })
+await ai.ask('Explain page 3.', { ...cOpts, settings: { ...settings, routes: { ...settings.routes, explain: 'codex' } } })
+assert.equal(calls(), 5)
+ok('a different page image, model tier or AI is a different answer')
+await ai.ask('Short-lived', { ...cOpts, cache: { gcTime: 1 } })
+await new Promise((r) => setTimeout(r, 20))
+await ai.ask('Short-lived', { ...cOpts, cache: { gcTime: 1 } })
+assert.equal(calls(), 7)
+ok('answers expire after their keep time')
+const small = new AnswerCache(cacheDir, { maxEntries: 2 })
+const pr = small.prune()
+assert.equal(pr.kept, 2)
+assert.ok(store.stats().entries <= 2)
+ok('cache is pruned to its size limit (least recently used first)')
+delete process.env.SD_COUNT
+
+const e1 = await ai.ask('x', { settings, provider: 'codex', effort: 'low' })
+assert.match(e1.text, /model_reasoning_effort="low"/)
+const e2 = await ai.ask('x', { settings, provider: 'gemini', effort: 'low' })
+assert.match(e2.text, /effort low/)
+ok('"Fast" mode reaches Codex and Gemini as low effort')
+
+const sw = Date.now()
+for (let i = 0; i < 50; i++) await ai.ask('Explain page 3.', cOpts)
+console.log(`    50 cached answers in ${Date.now() - sw} ms`)
+fs.rmSync(cacheDir, { recursive: true, force: true })
 
 server.close()
 fs.rmSync(bin, { recursive: true, force: true })

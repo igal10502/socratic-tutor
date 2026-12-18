@@ -355,9 +355,12 @@ const runners = {
       // It never gets auto-approval (no --dangerously-skip-permissions), so tools that need
       // permission are refused in print mode. Older agy versions may not know these flags:
       // then retry once without them rather than break.
-      const hardened = job.cfg.safeMode === false ? base : [...base, ...AGY_SAFE_FLAGS.filter((f) => !base.includes(f))]
-      let r = await collect(exe, hardened, { cwd: dir, stdin: null, signal: job.signal })
-      if (hardened !== base && r.code !== 0 && /unknown (flag|option)|unrecognized|flag provided but not defined/i.test(r.stderr)) {
+      const extras = [
+        ...(job.cfg.safeMode === false ? [] : AGY_SAFE_FLAGS.filter((f) => !base.includes(f))),
+        ...(job.effort && !base.includes('--effort') ? ['--effort', job.effort] : []),
+      ]
+      let r = await collect(exe, [...base, ...extras], { cwd: dir, stdin: null, signal: job.signal })
+      if (extras.length && r.code !== 0 && /unknown (flag|option)|unrecognized|flag provided but not defined|invalid (value|argument)/i.test(r.stderr)) {
         r = await collect(exe, base, { cwd: dir, stdin: null, signal: job.signal })
       }
       let out = r.stdout.trim()
@@ -405,6 +408,8 @@ const runners = {
       const args = ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '--output-last-message', last]
       // read-only sandbox: no file writes and no network for anything Codex runs.
       if (job.cfg.model) args.push('--model', job.cfg.model)
+      // "Fast" answers: think less (Codex reasoning effort: minimal/low/medium/high).
+      if (job.effort) args.push('-c', `model_reasoning_effort="${job.effort === 'high' ? 'high' : job.effort === 'medium' ? 'medium' : 'low'}"`)
       for (const p of imgs) args.push('--image', p)
       args.push('-') // prompt from stdin
       const r = await collect(exe, args, { cwd: dir, stdin: prompt, signal: job.signal })
@@ -487,23 +492,46 @@ function notInstalled(id) {
 
 // ---------- public: ask / visual / status / connect ----------
 
-/** Run a task on the AI the user picked for it (or opts.provider, for tests). */
+/**
+ * Run a task on the AI the user picked for it (or opts.provider, for tests).
+ * opts.cache (the app's spec.cache) + opts.cacheStore: answer repeats from disk.
+ */
 async function ask(input, opts) {
   const s = opts.settings
   const id = opts.provider ?? s.routes[opts.task ?? 'explain'] ?? 'claude'
   const p = PROVIDERS[id]
   if (!p) throw { code: 'upstream_error', message: `Unknown AI "${id}"` }
+  const prompt = GUARD + turnsToPrompt(input)
+  const images = p.images === false ? undefined : opts.images
+  const effort = opts.effort === 'low' || opts.effort === 'medium' || opts.effort === 'high' ? opts.effort : undefined
+
+  const store = opts.cacheStore
+  const ttl = store ? store.ttlFor(opts.cache) : 0
+  const key = store ? store.constructor.key({ provider: id, cfg: s.providers[id], tier: opts.tier, effort, json: opts.json, prompt, images }) : null
+  if (key && ttl && !(typeof opts.cache === 'object' && opts.cache.refresh)) {
+    const hit = await store.get(key)
+    if (hit) {
+      opts.onText?.(hit.text)
+      return { ...hit, provider: id, cached: true }
+    }
+  }
+
   const out = await runners[id]({
-    prompt: GUARD + turnsToPrompt(input),
-    images: p.images === false ? undefined : opts.images,
+    prompt,
+    images,
     tier: opts.tier,
+    effort,
     json: opts.json,
     signal: opts.signal,
     onText: opts.onText,
     cfg: s.providers[id],
   })
   if (!out.text) throw { code: 'empty_completion', message: 'empty answer' }
-  return { ...out, provider: id }
+  const result = { ...out, provider: id }
+  if (key && ttl) await store.set(key, result, ttl).catch(() => {})
+  // Regenerate asks with the cache off: its new answer replaces a saved one for the same request.
+  else if (key && (await store.has(key))) await store.set(key, result, store.defaultTtlMs).catch(() => {})
+  return result
 }
 
 const VISUAL_BRIEF = `You are the visual designer for a study app. Make ONE self-contained HTML document
