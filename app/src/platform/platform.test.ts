@@ -246,6 +246,7 @@ describe('errors and timeout', () => {
     expect(actionFor({ code: 'something_new', message: '' })).toBe('interrupted')
     expect(actionFor({ code: 'cancelled', message: '' })).toBe('idle')
     expect(describeError({ code: 'rate_limited', message: '', reason: 'usage_limit' })).toMatch(/usage limit/)
+    expect(describeError({ code: 'paid_key_refused', message: 'An API key was found (apiKeyHelper).' })).toMatch(/API key was found/)
     expect(toPlatformError('x')).toEqual({ code: 'upstream_error', message: 'x' })
   })
 

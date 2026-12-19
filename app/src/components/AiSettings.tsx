@@ -533,7 +533,7 @@ export function AiSettings({ bridge }: { bridge: DesktopBridge }) {
             <div className="flex items-center gap-3 border-b border-slate-800 px-5 py-4">
               <div className="min-w-0 flex-1">
                 <h2 id="ai-settings-title" className="text-lg font-semibold">AI &amp; tasks</h2>
-                <p id="ai-settings-desc" className="text-xs text-slate-400">No API keys: each AI runs on the account you sign in to on this PC.</p>
+                <p id="ai-settings-desc" className="text-xs text-slate-400">No API keys: each AI runs on the account you sign in to on this PC. Paid API keys: blocked.</p>
               </div>
               <button type="button" className={button} onClick={() => void refresh(true)}>
                 Check again
