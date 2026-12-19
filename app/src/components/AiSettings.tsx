@@ -75,6 +75,7 @@ function ProviderCard({
   const [args, setArgs] = useState(JSON.stringify(cfg.args ?? []))
   const [url, setUrl] = useState(cfg.url ?? '')
   const [safeMode, setSafeMode] = useState(cfg.safeMode !== false)
+  const [allowRemote, setAllowRemote] = useState(cfg.allowRemote === true)
   const jobRef = useRef<string | null>(null)
 
   const setup = async (step: 'install' | 'login') => {
@@ -136,7 +137,10 @@ function ProviderCard({
         return
       }
     }
-    if (info.id === 'ollama') patch.url = url.trim() || undefined
+    if (info.id === 'ollama') {
+      patch.url = url.trim() || undefined
+      patch.allowRemote = allowRemote
+    }
     try {
       await bridge.ai.saveSettings({ providers: { [info.id]: patch } })
     } catch (e) {
@@ -257,6 +261,20 @@ function ProviderCard({
             <label className="flex items-center gap-2">
               <span className="w-20 shrink-0">Server</span>
               <input className={`${input} flex-1`} value={url} onChange={(e) => setUrl(e.target.value)} />
+            </label>
+          )}
+          {info.id === 'ollama' && (
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-0.5" checked={allowRemote} onChange={(e) => setAllowRemote(e.target.checked)} />
+              <span>
+                Allow a server on another computer (advanced). Off: only this PC (localhost, 127.0.0.1, [::1]).
+                {allowRemote && (
+                  <span role="alert" className="mt-1 block text-amber-200">
+                    Warning: your questions and page images will be sent to that computer. Turn this on only for a
+                    server you run and trust.
+                  </span>
+                )}
+              </span>
             </label>
           )}
           {info.id === 'claude' && <p className="text-slate-400">Models: quick → haiku, normal → sonnet, “Go deeper” → opus.</p>}

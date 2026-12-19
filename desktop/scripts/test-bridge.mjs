@@ -207,7 +207,7 @@ const rejects = (id, cfg, re) => assert.throws(() => v(id, cfg), (e) => e.code =
 assert.deepEqual(v('claude', { command: 'C:\\Users\\igal1\\.local\\bin\\claude.exe' }), { command: 'C:\\Users\\igal1\\.local\\bin\\claude.exe' })
 assert.deepEqual(v('codex', { command: 'codex', model: 'gpt-5.6-terra' }), { command: 'codex', model: 'gpt-5.6-terra' })
 assert.deepEqual(v('gemini', { command: 'C:/x/agy.cmd', args: ['-p', '{prompt}', '--output-format', 'json'], safeMode: false }).args.length, 4)
-assert.deepEqual(v('ollama', { url: 'http://192.168.1.5:11434', model: 'qwen2.5vl:7b' }).url, 'http://192.168.1.5:11434')
+assert.deepEqual(v('ollama', { url: 'http://192.168.1.5:11434', model: 'qwen2.5vl:7b', allowRemote: true }), { url: 'http://192.168.1.5:11434', model: 'qwen2.5vl:7b', allowRemote: true })
 rejects('gemini', { command: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' }, /agy/)
 rejects('claude', { command: 'cmd.exe' })
 rejects('claude', { command: 'claude & calc' })
@@ -220,6 +220,35 @@ rejects('ollama', { url: 'file:///etc/passwd' })
 rejects('codex', { model: 'x" & calc' })
 rejects('nope', { command: 'x' })
 ok('AI settings from the page: only the real AI program, safe names, no risky flags')
+
+// --- the local model's server must be on this PC unless the advanced option is on (problem 21) ---
+for (const u of ['http://127.0.0.1:11434', 'http://localhost:11434', 'http://LOCALHOST:11434/', 'http://[::1]:11434', 'https://localhost']) {
+  assert.equal(v('ollama', { url: u }).url, u, `${u} is on this PC`)
+}
+for (const u of ['http://192.168.1.5:11434', 'https://ollama.example.com', 'http://127.0.0.1.evil.example:11434', 'http://localhost@evil.example:11434', 'http://0.0.0.0:11434', 'http://10.0.0.2']) {
+  rejects('ollama', { url: u }, /must be on this PC/)
+  rejects('ollama', { url: u, allowRemote: false }, /must be on this PC/)
+  assert.equal(v('ollama', { url: u, allowRemote: true }).url, u, `${u} is allowed with the advanced option on`)
+}
+rejects('ollama', { allowRemote: 'yes' })
+rejects('claude', { allowRemote: true })
+assert.equal(ai.isLocalUrl('ftp://localhost'), false)
+assert.equal(ai.isLocalUrl('not a url'), false)
+ok('Ollama: only localhost / 127.0.0.1 / [::1] unless “allow another computer” is on')
+
+const remoteSaved = { ...settings, providers: { ...settings.providers, ollama: { ...settings.providers.ollama, url: 'http://192.0.2.7:11434' } } }
+const realFetch = globalThis.fetch
+let fetches = 0
+globalThis.fetch = (...a) => (fetches++, realFetch(...a))
+await assert.rejects(ai.ask('x', { settings: remoteSaved, provider: 'ollama' }), (e) => e.code === 'not_installed' && /must be on this PC/.test(e.message))
+const stRemote = await ai.status(remoteSaved)
+assert.equal(fetches, 0, 'nothing is sent to the remote server')
+globalThis.fetch = realFetch
+assert.equal(stRemote.ollama.ready, false)
+assert.match(stRemote.ollama.note, /Blocked/)
+const remoteAllowed = { ...settings, providers: { ...settings.providers, ollama: { ...settings.providers.ollama, url: 'http://127.0.0.2:9', allowRemote: true } } }
+await assert.rejects(ai.ask('x', { settings: remoteAllowed, provider: 'ollama' }), (e) => !/must be on this PC/.test(e.message))
+ok('a remote address saved earlier is not used (no request is sent) unless the option is on')
 
 const cat = ai.catalog()
 assert.deepEqual(cat.tasks.map((t) => t.id), ['explain', 'chat', 'check', 'organize', 'read', 'visuals'])

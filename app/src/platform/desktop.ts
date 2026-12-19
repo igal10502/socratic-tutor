@@ -43,6 +43,8 @@ export interface ProviderConfig {
   extraArgs?: string[]
   /** Gemini only: run agy with --sandbox and no slash commands (default on). */
   safeMode?: boolean
+  /** Local model only: allow a server address that isn't on this PC (default off). */
+  allowRemote?: boolean
 }
 
 export interface DesktopSettings {

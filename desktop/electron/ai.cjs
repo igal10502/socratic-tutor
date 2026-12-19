@@ -97,6 +97,24 @@ const COMMAND_NAMES = { claude: ['claude'], gemini: ['agy', 'antigravity'], code
 const SAFE_NAME = /^[\w.:/-]{1,80}$/
 const RISKY_FLAG = /dangerously|skip-?permissions|bypass|yolo|full-auto|^--(mode|settings|add-dir|agent|remote|allowed-?tools|permission|mcp|append-system|system-prompt|sandbox=)/i
 
+// The local model gets your questions and page images, so its server must be on this PC
+// unless the user turns on "allow a server on another computer" (allowRemote).
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/** True for an http(s) address on this PC: localhost, 127.0.0.1 or [::1]. */
+function isLocalUrl(url) {
+  try {
+    const u = new URL(url)
+    return (u.protocol === 'http:' || u.protocol === 'https:') && LOCAL_HOSTS.has(u.hostname.toLowerCase())
+  } catch {
+    return false
+  }
+}
+
+const REMOTE_OLLAMA =
+  'The Local model server must be on this PC (localhost, 127.0.0.1 or [::1]). To use another computer, ' +
+  'turn on “Allow a server on another computer” under Local model › Advanced in AI & tasks.'
+
 /** Throws a user-facing error if `cfg` (a settings change from the page) isn't safe. */
 function validateProviderPatch(id, cfg) {
   const bad = (message) => {
@@ -133,7 +151,12 @@ function validateProviderPatch(id, cfg) {
         break
       case 'url':
         if (id !== 'ollama' || typeof v !== 'string' || !/^https?:\/\/[^\s"'<>]+$/i.test(v)) bad('The server must be an http:// or https:// address.')
+        if (!isLocalUrl(v) && cfg.allowRemote !== true) bad(REMOTE_OLLAMA)
         out.url = v
+        break
+      case 'allowRemote':
+        if (id !== 'ollama' || typeof v !== 'boolean') bad('Invalid server setting.')
+        out.allowRemote = v
         break
       case 'safeMode':
         if (id !== 'gemini' || typeof v !== 'boolean') bad('Invalid safe-mode setting.')
@@ -492,6 +515,8 @@ const runners = {
 
   async ollama(job) {
     const base = (job.cfg.url || 'http://127.0.0.1:11434').replace(/\/+$/, '')
+    // Also covers an address saved before this check existed, or typed into ai-settings.json.
+    if (!isLocalUrl(base) && job.cfg.allowRemote !== true) throw { code: 'not_installed', message: REMOTE_OLLAMA }
     const images = (job.images ?? []).map((i) => Buffer.from(i.bytes).toString('base64'))
     let res
     try {
@@ -667,6 +692,8 @@ async function versionOf(command) {
 async function ollamaStatus(cfg) {
   const base = (cfg.url || 'http://127.0.0.1:11434').replace(/\/+$/, '')
   const exe = await which(cfg.command || 'ollama')
+  // Not contacted at all; found/running are set so the AI panel shows why (see stateOf).
+  if (!isLocalUrl(base) && cfg.allowRemote !== true) return { found: true, running: true, path: base, ready: false, note: 'Blocked: the server isn’t on this PC' }
   try {
     const r = await fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(2500) })
     const tags = await r.json()
@@ -786,5 +813,6 @@ module.exports = {
   extractHtml,
   classify,
   which,
+  isLocalUrl,
   turnsToPrompt,
 }
