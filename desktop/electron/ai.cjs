@@ -341,6 +341,26 @@ const JSON_TAIL = '\n\nReply with ONLY the JSON value. No prose before or after 
 // ---------- one runner per provider: job -> {text, truncated} ----------
 // job: { prompt, images:[{bytes,ext}], tier, json, signal, onText, cfg }
 
+/**
+ * A folder as Claude Code writes it in a permission rule: an absolute path is `//` plus a
+ * POSIX path, so C:\Users\x -> //c/Users/x and /home/x -> //home/x.
+ */
+function ruleDir(dir) {
+  const p = path.resolve(dir).replace(/\\/g, '/')
+  return /^[A-Za-z]:\//.test(p) ? '//' + p[0].toLowerCase() + p.slice(2) : '/' + p
+}
+
+/** Read rules for the job folder only (also by its real path, if the temp folder is a link or a short name). */
+function readRules(dir) {
+  let real = dir
+  try {
+    real = fs.realpathSync.native(dir)
+  } catch {
+    // keep the path as given
+  }
+  return [...new Set([dir, real].map((d) => `Read(${ruleDir(d)}/**)`))]
+}
+
 const runners = {
   async claude(job) {
     const exe = await which(job.cfg.command)
@@ -352,10 +372,15 @@ const runners = {
       const args = [
         '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
         '--model', job.cfg.models?.[job.tier ?? 'default'] ?? 'sonnet',
-        // The tutor may only read the page images we wrote; nothing else.
-        '--allowedTools', 'Read',
+        // The tutor may only read the page images we wrote, in this job's folder; nothing else.
+        // (A bare "Read" would pre-approve reading any file on the PC.)
+        '--allowedTools', ...readRules(dir),
         '--disallowedTools', 'Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task',
         '--add-dir', dir, '--strict-mcp-config',
+        // Don't load ~/.claude settings: their hooks would run on every request, and an
+        // apiKeyHelper there would switch jobs to a paid key. The job folder (the working
+        // folder) has no project settings.
+        '--setting-sources', 'project',
         ...(job.cfg.extraArgs ?? []),
       ]
       let buf = ''
@@ -786,5 +811,6 @@ module.exports = {
   extractHtml,
   classify,
   which,
+  ruleDir,
   turnsToPrompt,
 }
