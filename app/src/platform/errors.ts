@@ -102,6 +102,8 @@ export function describeError(err: PlatformError): string {
     case 'not_installed':
     case 'timeout_ai':
     case 'invalid_output':
+    // Desktop app: an AI started on an API key instead of your login, so the request was stopped.
+    case 'paid_key_refused':
       return err.message
     case 'network':
       return 'Couldn’t reach the AI. Check your internet connection, then try again.'
