@@ -200,12 +200,38 @@ function withExtraPath(env) {
   return { ...env, [key]: [env[key] ?? '', ...extra].join(path.delimiter) }
 }
 
+// ---------- never paid API billing ----------
+// A key in the environment makes these CLIs bill it instead of your subscription login
+// (Claude Code uses ANTHROPIC_API_KEY over your login in -p mode). So every program the app
+// starts gets a copy of the environment without anything that can switch it to an API key,
+// another billing provider or another server. Compared in upper case: Windows names aren't
+// case-sensitive.
+const BLOCKED_ENV = new Set([
+  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY',
+  'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_GATEWAY',
+  'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI',
+  'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'CODEX_API_KEY',
+])
+// ANTHROPIC_* covers ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN and every *_BASE_URL; StudyDesk needs none.
+const BLOCKED_ENV_PATTERN = /^ANTHROPIC_|_API_KEY$|_AUTH_TOKEN$/
+
+/** process.env minus anything that could bill an API key, plus the extra program folders. */
+function childEnv(source = process.env) {
+  const env = {}
+  for (const [k, v] of Object.entries(source)) {
+    const K = k.toUpperCase()
+    if (BLOCKED_ENV.has(K) || BLOCKED_ENV_PATTERN.test(K)) continue
+    env[k] = v
+  }
+  return withExtraPath(env)
+}
+
 function which(cmd) {
   return new Promise((resolve) => {
     if (!cmd) return resolve(null)
     if (path.isAbsolute(cmd)) return resolve(fs.existsSync(cmd) ? cmd : null)
     const tool = IS_WIN ? 'where.exe' : 'which'
-    execFile(tool, [cmd], { env: withExtraPath(process.env), windowsHide: true }, (err, out) => {
+    execFile(tool, [cmd], { env: childEnv(), windowsHide: true }, (err, out) => {
       if (err) return resolve(null)
       const lines = String(out).split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
       const pick = IS_WIN ? (lines.find((l) => /\.(exe|cmd|bat)$/i.test(l)) ?? lines[0]) : lines[0]
@@ -216,7 +242,7 @@ function which(cmd) {
 
 function run(exe, args, { cwd, stdin, signal }) {
   const useShell = IS_WIN && /\.(cmd|bat)$/i.test(exe)
-  const env = withExtraPath(process.env)
+  const env = childEnv()
   const child = useShell
     ? spawn([cmdQuote(exe), ...args.map(cmdQuote)].join(' '), { cwd, shell: true, windowsHide: true, env })
     : spawn(exe, args, { cwd, windowsHide: true, env })
@@ -363,7 +389,11 @@ const runners = {
       let finalText = null
       let resultErr = null
       let truncated = false
-      const r = await collect(exe, args, { cwd: dir, stdin: prompt, signal: job.signal }, (chunk) => {
+      // Stops the job if Claude starts on an API key after all (see the init event below).
+      const stop = new AbortController()
+      let paidKey = null
+      const signal = job.signal ? AbortSignal.any([job.signal, stop.signal]) : stop.signal
+      const r = await collect(exe, args, { cwd: dir, stdin: prompt, signal }, (chunk) => {
         buf += chunk
         let nl
         while ((nl = buf.indexOf('\n')) >= 0) {
@@ -374,6 +404,17 @@ const runners = {
           try {
             ev = JSON.parse(line)
           } catch {
+            continue
+          }
+          if (paidKey) continue
+          if (ev.type === 'system' && ev.subtype === 'init') {
+            // The first event says where the login came from. With a subscription login
+            // (and no key) Claude Code 2.1 prints "none"; a key prints its source, e.g.
+            // "ANTHROPIC_API_KEY" or "apiKeyHelper". Anything else: stop before it answers.
+            if (ev.apiKeySource && ev.apiKeySource !== 'none') {
+              paidKey = String(ev.apiKeySource)
+              stop.abort()
+            }
             continue
           }
           if (ev.type === 'stream_event' && ev.event?.type === 'content_block_delta' && ev.event.delta?.type === 'text_delta') {
@@ -390,8 +431,10 @@ const runners = {
           }
         }
       }).catch((e) => {
+        if (paidKey) throw paidKeyRefused(paidKey)
         throw { ...e, text }
       })
+      if (paidKey) throw paidKeyRefused(paidKey)
       if (resultErr || (r.code !== 0 && finalText == null)) {
         const msg = resultErr ?? (r.stderr.trim() || `claude exited with code ${r.code}`)
         throw { ...classify(msg, 'upstream_error'), message: msg.slice(0, 500), text }
@@ -545,6 +588,15 @@ const runners = {
     }
     return { text: text.trim(), truncated: false }
   },
+}
+
+function paidKeyRefused(source) {
+  return {
+    code: 'paid_key_refused',
+    message:
+      `An API key was found (${source}). StudyDesk won’t use it, so it stopped this request. ` +
+      'Remove the key from your Claude settings (or environment), then try again with your Claude subscription login.',
+  }
 }
 
 function notInstalled(id) {
@@ -760,6 +812,7 @@ function openSetupWindow(id, step, settings) {
     windowsVerbatimArguments: true,
     windowsHide: true,
     stdio: 'ignore',
+    env: childEnv(), // sign-in runs the CLIs too: no API keys there either
   })
   child.on('error', () => {})
   child.unref()
@@ -786,5 +839,6 @@ module.exports = {
   extractHtml,
   classify,
   which,
+  childEnv,
   turnsToPrompt,
 }

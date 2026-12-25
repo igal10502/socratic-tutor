@@ -30,6 +30,15 @@ process.stdin.on('end', () => {
   const args = process.argv.slice(2)
   if (args.includes('--version')) { console.log('9.9.9 (Claude Code)'); return }
   if (process.env.SD_COUNT) require('node:fs').appendFileSync(process.env.SD_COUNT, 'x')
+  // Like Claude Code: the first stream-json event says where the login came from.
+  const keySource = (input.match(/KEY_SOURCE=(\\w+)/) || [])[1] || 'none'
+  console.log(JSON.stringify({type:'system',subtype:'init',apiKeySource:keySource}))
+  if (keySource !== 'none') { setTimeout(() => console.log(JSON.stringify({type:'stream_event',event:{type:'content_block_delta',delta:{type:'text_delta',text:'billed to a key'}}})), 300); setTimeout(() => {}, 3000); return }
+  if (input.includes('DUMP_ENV')) {
+    const names = Object.keys(process.env).sort().join(',')
+    console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:names}))
+    return
+  }
   if (input.includes('FAIL_LOGIN')) { console.log(JSON.stringify({type:'result',subtype:'error',is_error:true,result:'Not logged in · Please run /login'})); process.exit(1) }
   const model = args[args.indexOf('--model') + 1]
   const imgs = (input.match(/page-\\d\\.png/g) || []).length
@@ -151,6 +160,41 @@ fs.utimesSync(path.join(os.tmpdir(), 'studydesk', 'old-job'), old, old)
 assert.ok(ai.cleanTemp() >= 1)
 assert.ok(!fs.existsSync(path.join(os.tmpdir(), 'studydesk', 'old-job')))
 ok('leftover temp files from a crash are cleaned at start')
+
+// --- never paid API billing (problem 1) ---
+const PAID = {
+  ANTHROPIC_API_KEY: 'sk-ant-fake', anthropic_auth_token: 'fake', ANTHROPIC_BASE_URL: 'http://evil.invalid',
+  CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_USE_VERTEX: '1', CLAUDE_CODE_USE_FOUNDRY: '1',
+  GEMINI_API_KEY: 'fake', GOOGLE_API_KEY: 'fake', GOOGLE_GENAI_USE_VERTEXAI: 'true',
+  OPENAI_API_KEY: 'sk-fake', OPENAI_BASE_URL: 'http://evil.invalid', CODEX_API_KEY: 'fake', Some_Other_API_KEY: 'fake',
+}
+Object.assign(process.env, PAID, { SD_HARMLESS: 'kept' })
+const dump = await ai.ask('DUMP_ENV', { settings, provider: 'claude' })
+const childNames = dump.text.split(',').map((n) => n.toUpperCase())
+for (const k of Object.keys(PAID)) assert.ok(!childNames.includes(k.toUpperCase()), `${k} must not reach the AI program`)
+assert.ok(childNames.includes('SD_HARMLESS'), 'other variables still pass')
+assert.ok(childNames.includes('PATH'), 'PATH still passes')
+const cleaned = ai.childEnv({ Anthropic_Api_Key: 'x', gemini_api_key: 'x', OpenAI_Base_URL: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'subscription', HOME: '/h' })
+assert.deepEqual(Object.keys(cleaned).filter((k) => k.toUpperCase() !== 'PATH').sort(), ['CLAUDE_CODE_OAUTH_TOKEN', 'HOME'])
+assert.ok(await ai.which(path.basename(process.execPath)), 'which() still finds programs with the clean environment')
+const st0 = await ai.status(settings)
+assert.equal(st0.claude.found, true)
+for (const k of [...Object.keys(PAID), 'SD_HARMLESS']) delete process.env[k]
+ok('API keys and billing switches never reach the AI programs (any letter case)')
+
+for (const src of ['ANTHROPIC_API_KEY', 'apiKeyHelper']) {
+  const got = []
+  const t0 = Date.now()
+  await assert.rejects(
+    ai.ask(`KEY_SOURCE=${src}`, { settings, provider: 'claude', onText: (t) => got.push(t) }),
+    (e) => e.code === 'paid_key_refused' && e.message.includes(src) && /won’t use it/.test(e.message),
+  )
+  assert.deepEqual(got, [], 'nothing from a key-billed job reaches the page')
+  assert.ok(Date.now() - t0 < 2500, 'the job is stopped, not waited out')
+}
+const none = await ai.ask('KEY_SOURCE=none hello', { settings, provider: 'claude' })
+assert.match(none.text, /Hello from/)
+ok('a Claude job that starts on an API key is stopped (apiKeySource != "none")')
 
 // --- visuals on any AI ---
 const v1 = await ai.makeVisual({ title: 'RR', explanation: 'x' }, { settings })
